@@ -1,89 +1,9 @@
 /* DAY-MODE (2026-11-25; Davies: "I want a day mode for the website ... several different designs for me to choose
-   from"): four light themes, each nothing but values for the tokens `styles.css` defines, chosen by `data-theme` on
-   <html> (`app/theme.js`). No attribute is the dark theme, which this file does not touch: every selector here needs
-   the attribute. The choice among the four is Davies'; to drop one, delete its block here and in `agents/agents.css`
-   and its entry in `app/theme.js` (`app/themes.test.js` fails until the three agree). The test also holds each theme's
-   text and figures to their contrast on its page and its panels. */
-
-/* ---- Chalk Paper ---- */
-:root[data-theme="paper"] {
-  color-scheme: light;
-  --bg: #f5f1e6;
-  --bg-[•]: #faf7ef;
-  --bg-rgb: [•] [•] [•];
-  --bg-glow: #fbf8f0;
-  --surface: #faf7ef;
-  --surface-ring: #faf7ef;
-  --chalk: #[•];
-  --chalk-rgb: [•] [•] [•];
-  --chalk-dim: rgb([•] [•] [•] / [•]);
-  --chalk-mute: rgb([•] [•] [•] / [•]);
-  --chalk-hi: #[•];
-  --line: rgb([•] [•] [•] / [•]);
-  --line-[•]: rgb([•] [•] [•] / [•]);
-  --panel: rgb([•] [•] [•] / [•]);
-  --panel-hi: rgb([•] [•] [•] / [•]);
-  --gain: #[•];
-  --gain-dim: rgb([•] [•] [•] / [•]);
-  --gain-wash: rgb([•] [•] [•] / [•]);
-  --loss: #b71824;
-  --loss-dim: rgb([•] [•] [•] / [•]);
-  --loss-wash: rgb([•] [•] [•] / [•]);
-  --gold: #7a5103;
-  --hot: #7a5103;
-  --txn-div-dim: rgb([•] [•] [•] / [•]);
-  --role-def: #1c7592;
-  --role-mid: #2c7f4a;
-  --role-fwd: #b8501c;
-  --role-gk: #5d6088;
-  --hi-rgb: [•] [•] [•];
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --gold-wash: rgb([•] [•] [•] / [•]);
-  --gold-glow: rgb([•] [•] [•] / [•]);
-  --gold-tint: rgb([•] [•] [•] / [•]);
-  --gain-edge: rgb([•] [•] [•] / [•]);
-  --scrim-rgb: [•] [•] [•];
-  --on-accent: #faf7ef;
-  --on-gold: #faf7ef;
-  --link: #1f62b0;
-  --backdrop: rgb([•] [•] [•] / [•]);
-  --tip-bg: #faf7ef;
-  --chart-ref: #646a62;
-  --chart-ref-[•]: #58708c;
-  --chip-gain: #[•];
-  --chip-loss: #b71824;
-  --chip-ref: #646a62;
-  --chip-ink: #fff;
-  --hm-flat-[•]: #e2ded2;
-  --hm-flat-[•]: #d9d5c8;
-  --sess-after: #7a3fd1;
-  --sess-night: #3f55a8;
-  --icon-wash: brightness([•]) opacity([•]);
-  --pitch: #10241c;
-  --pitch-[•]: rgb([•] [•] [•] / [•]);
-  --pitch-line-rgb: [•] [•] [•];
-}
-:root[data-theme="paper"] .pitch-legend .legend-sw { --gold: #eebc4a; --gain: #56d57b; --loss: #ff5f5b; }
-/* The tactics board stays a chalkboard: inside it the dark theme's values hold. */
-:root[data-theme="paper"] .pitch {
-  --bg: #0c1310; --bg-rgb: [•] [•] [•]; --chalk: #f4efe3; --chalk-rgb: [•] [•] [•]; --chalk-dim: rgba([•]); --chalk-mute: rgba([•]);
-  --line: rgba([•]); --line-[•]: rgba([•]); --panel: rgba([•]); --panel-hi: rgba([•]);
-  --gain: #56d57b; --gain-dim: rgb([•] [•] [•] / [•]); --loss: #ff5f5b; --loss-dim: rgb([•] [•] [•] / [•]); --gold: #eebc4a; --hot: #eebc4a;
-  --role-def: #4aadc9; --role-mid: #73c385; --role-fwd: #ff9064; --role-gk: #9fa2be;
-  --hi-rgb: [•] [•] [•]; --on-accent: #0c1310;
-  --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]); --shade-[•]: rgba([•]);
-  --gold-glow: rgb([•] [•] [•] / [•]); --tip-bg: rgba([•]); --pitch-[•]: #0c1d16;
-  color: var(--chalk);
-}
+   from"; of the four shown he kept two, "b和d都留下吧可选 ... 其他的删了"): Daylight and Ink, each nothing but values for
+   the tokens `styles.css` defines, chosen by `data-theme` on <html> (`app/theme.js`). No attribute is the dark theme,
+   which this file does not touch: every selector here needs the attribute. A theme is its block here, its block at
+   the end of `agents/agents.css` and its entry in `app/theme.js` (`app/themes.test.js` fails until the three agree).
+   The test also holds each theme's text and figures to their contrast on its page and its panels. */
 
 /* ---- Daylight ---- */
 :root[data-theme="daylight"] {
@@ -148,82 +68,13 @@
   --sess-after: #7a3fd1;
   --sess-night: #3f55a8;
   --icon-wash: brightness([•]) opacity([•]);
-  --pitch: #d5e6d7;
-  --pitch-[•]: #c9dccc;
+  --pitch: #e0eee1;
+  --pitch-[•]: #d6e6d8;
   --pitch-line-rgb: [•] [•] [•];
 }
 :root[data-theme="daylight"] :is(.mc-card, .player-card, .lot-summary, .txn-realized, .live-pill, .ro-badge) { background: var(--panel); }
 :root[data-theme="daylight"] :is(.panel, .mc-card, .scoreboard) { box-shadow: 0 1px 2px rgb(17 26 22 / 0.05), 0 2px 8px rgb(17 26 22 / 0.04); }
 :root[data-theme="daylight"] .scoreboard { background: #ffffff; }
-
-/* ---- Sage ---- */
-:root[data-theme="sage"] {
-  color-scheme: light;
-  --bg: #e5ece6;
-  --bg-[•]: #f0f4f0;
-  --bg-rgb: [•] [•] [•];
-  --bg-glow: #edf2ed;
-  --surface: #f0f4f0;
-  --surface-ring: #f0f4f0;
-  --chalk: #12201a;
-  --chalk-rgb: [•] [•] [•];
-  --chalk-dim: rgb([•] [•] [•] / [•]);
-  --chalk-mute: rgb([•] [•] [•] / [•]);
-  --chalk-hi: #[•];
-  --line: rgb([•] [•] [•] / [•]);
-  --line-[•]: rgb([•] [•] [•] / [•]);
-  --panel: rgb([•] [•] [•] / [•]);
-  --panel-hi: rgb([•] [•] [•] / [•]);
-  --gain: #035f3d;
-  --gain-dim: rgb([•] [•] [•] / [•]);
-  --gain-wash: rgb([•] [•] [•] / [•]);
-  --loss: #a32226;
-  --loss-dim: rgb([•] [•] [•] / [•]);
-  --loss-wash: rgb([•] [•] [•] / [•]);
-  --gold: #6d4b04;
-  --hot: #6d4b04;
-  --txn-div-dim: rgb([•] [•] [•] / [•]);
-  --role-def: #1b6c87;
-  --role-mid: #2a7545;
-  --role-fwd: #a9491a;
-  --role-gk: #55587e;
-  --hi-rgb: [•] [•] [•];
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --shade-[•]: rgb([•] [•] [•] / [•]);
-  --gold-wash: rgb([•] [•] [•] / [•]);
-  --gold-glow: rgb([•] [•] [•] / [•]);
-  --gold-tint: rgb([•] [•] [•] / [•]);
-  --gain-edge: rgb([•] [•] [•] / [•]);
-  --scrim-rgb: [•] [•] [•];
-  --on-accent: #f0f4f0;
-  --on-gold: #f0f4f0;
-  --link: #1b5aa3;
-  --backdrop: rgb([•] [•] [•] / [•]);
-  --tip-bg: #f0f4f0;
-  --chart-ref: #56625c;
-  --chart-ref-[•]: #4a6685;
-  --chip-gain: #035f3d;
-  --chip-loss: #a32226;
-  --chip-ref: #56625c;
-  --chip-ink: #fff;
-  --hm-flat-[•]: #d4dcd5;
-  --hm-flat-[•]: #cad3cb;
-  --sess-after: #6d36bf;
-  --sess-night: #38509c;
-  --icon-wash: brightness([•]) opacity([•]);
-  --pitch: #c5dac9;
-  --pitch-[•]: #b9d0be;
-  --pitch-line-rgb: [•] [•] [•];
-}
-:root[data-theme="sage"] :is(.mc-card, .player-card, .lot-summary, .txn-realized, .live-pill, .ro-badge) { background: var(--panel); }
 
 /* ---- Ink ---- */
 :root[data-theme="ink"] {
@@ -288,8 +139,8 @@
   --sess-after: #5f2bb0;
   --sess-night: #30468c;
   --icon-wash: brightness([•]) opacity([•]);
-  --pitch: #dbe8dc;
-  --pitch-[•]: #d0dfd2;
+  --pitch: #e5f0e6;
+  --pitch-[•]: #dbe9dd;
   --pitch-line-rgb: [•] [•] [•];
 }
 
