@@ -446,16 +446,37 @@ describe("each day's own close: usMarketHoursUtc, usCloseOnUtc, isUsCloseStamp, 
   });
 });
 
-describe('the session table: one row, 23/5 not live', () => {
+describe('the session table: one row, and 23/5 (live since 2026-12-06) leaves the night at 20:00', () => {
   it('holds the times every consumer reads, in ET minutes', () => {
     expect(US_SESSION_TABLE).toHaveLength(1);
     expect(US_SESSION_TABLE[0]).toMatchObject({
       premarket: 240, open: 570, close: 960, post: 1200, earlyClose: 780, earlyPost: 1020, overnight: 1200,
     });
-    // 2026-12-06, the 23/5 target date, still reads as today's market: the overnight opens Sunday 20:00 ET.
+  });
+  // The exchanges' night session runs 21:00-04:00 ET from Sunday 2026-12-06 and they pause 20:00-21:00, but the overnight
+  // ATSs that Trading 212's night prices come from trade through the pause: on that first Sunday every recorded holding moved
+  // in every five minutes from 20:05 ET. A row that moved `overnight` to 21:00 (the exchanges' clock) fails each of these.
+  it('Sunday 2026-12-06 opens at 20:00 ET, not at the exchanges\' 21:00', () => {
     expect(usClockPhase(utc('2026-12-07T00:59:00Z'))).toBe('closed');     // Sun 19:59 EST
+    expect(isWeekendDeadZone(utc('2026-12-07T00:59:00Z'))).toBe(true);
     expect(usClockPhase(utc('2026-12-07T01:00:00Z'))).toBe('overnight');  // Sun 20:00 EST
-    expect(usClockPhase(utc('2026-12-08T01:30:00Z'))).toBe('overnight');  // Mon 20:30 EST: no pause yet
+    expect(isWeekendDeadZone(utc('2026-12-07T01:00:00Z'))).toBe(false);
+    expect(usOvernightRunning(utc('2026-12-07T01:30:00Z'))).toBe(true);   // Sun 20:30 EST, before the exchanges open
+    expect(usOvernightRunning(utc('2026-12-07T02:30:00Z'))).toBe(true);   // Sun 21:30 EST, both trading
+  });
+  it('the exchanges\' 20:00-21:00 pause on a weekday reads overnight, as it did before 2026-12-06', () => {
+    for (const iso of ['2026-12-08T01:00:00Z', '2026-12-08T01:30:00Z', '2026-12-08T01:59:00Z']) {  // Mon 20:00, 20:30, 20:59 EST
+      expect(usClockPhase(utc(iso))).toBe('overnight');
+      expect(usMarketPhase(utc(iso))).toBe('overnight');
+      expect(usOvernightRunning(utc(iso))).toBe(true);
+    }
+    // The same hour a week before the launch, and in summer time after it: the same answer.
+    expect(usClockPhase(utc('2026-12-01T01:30:00Z'))).toBe('overnight');  // Mon 2026-11-30 20:30 EST
+    expect(usClockPhase(utc('2027-06-08T00:30:00Z'))).toBe('overnight');  // Mon 2027-06-07 20:30 EDT
+    // Friday still ends at 20:00 and the evening before a holiday stays shut.
+    expect(usClockPhase(utc('2026-12-12T00:59:00Z'))).toBe('afterhours'); // Fri 19:59 EST
+    expect(usClockPhase(utc('2026-12-12T01:00:00Z'))).toBe('closed');     // Fri 20:00 EST
+    expect(usClockPhase(utc('2026-12-25T01:30:00Z'))).toBe('closed');     // Thu 12-24 20:30 EST, Christmas next
   });
 });
 

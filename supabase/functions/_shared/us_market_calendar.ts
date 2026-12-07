@@ -132,7 +132,9 @@ function etYmd(at: Date): [number, number, number] {
  * The US equity sessions in ET minutes of the day: the client's `US_SESSION_TABLE` row (`src/prices/market_hours.js`,
  * where the 23/5 note and what a dated change means are written), held to it by the parity test. Pre-market 04:00, the
  * regular session 09:30-16:00 (13:00 on an early close), after hours to 20:00 (17:00 on an early close: NYSE Group's
- * late sessions and Nasdaq's post-market close then), the overnight session from 20:00.
+ * late sessions and Nasdaq's post-market close then), the overnight session from 20:00: the ATSs Trading 212's night
+ * prices come from, which trade through the exchanges' 20:00-21:00 pause, so 23/5 (the exchanges' night session from
+ * 21:00, live since 2026-12-06) changes nothing here.
  */
 export const US_SESSION = Object.freeze({
   premarket: 4 * 60, open: 9 * 60 + 30, close: 16 * 60, post: 20 * 60,
