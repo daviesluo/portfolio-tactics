@@ -61,22 +61,33 @@ function etHourMinuteWeekday(now) {
 //                     17:00 then, and Nasdaq's post-market does the same.
 //                     Yahoo's `currentTradingPeriod` still reads post to
 //                     20:00 ET on 2026-11-27, but nothing prints after 17:00.
-//   overnight  20:00  the overnight session (Blue Ocean ATS, Trading 212's
-//                     night prices) opens Sunday to Thursday evenings and
+//   overnight  20:00  the overnight session (the ATSs, Blue Ocean among them:
+//                     Trading 212's night prices; the exchanges' own night
+//                     session joins at 21:00) opens Sunday to Thursday evenings and
 //                     runs to `premarket`. It does not run into a holiday or
 //                     a weekend, and every early close is followed by one, so
 //                     an early close is shut from 17:00 until the next session.
 //
-// 23/5 is coming: Nasdaq and NYSE Arca target Sunday 2026-12-06 21:00 ET for
-// trading Sunday 21:00 to Friday 20:00 ET, with an exchange night session
-// 21:00-04:00 beside today's 04:00-20:00 and a 20:00-21:00 pause, pending the
-// SIP's readiness, so the date may slip. It is NOT live here until it is
-// confirmed. When it is, add one row: `{ ...the row above, from: '<the ET date
-// of the first Sunday>', overnight: 21 * 60 }`. The 20:00-21:00 pause then
-// reads closed on the clock (any gap between `post` and `overnight` does), the
-// weekend's dead zone ends at Sunday 21:00, and nothing else needs an edit.
-// Which venue Trading 212's night prices come from then is a question for
-// that day, not this table.
+// 23/5 is live since Sunday 2026-12-06 and changes no row here. Nasdaq and
+// NYSE Arca added an exchange night session, 21:00-04:00 ET Sunday to
+// Thursday evenings (Nasdaq Equity Trader Alert #2026-46, 2026-08-17: "On
+// December 6, 2026, Nasdaq will introduce a new trading session from 9 p.m.
+// to 4 a.m. ET"; trades from 21:00 to midnight take the next trading day's
+// date), and Nasdaq calls 04:00-20:00 one Day Session. The exchanges pause
+// 20:00-21:00, but the overnight ATSs (Blue Ocean among them) keep trading
+// through it (Databento, 2026-11-16, databento.com/blog/us-equities-overnight-trading),
+// and the board's night is theirs: on the first night every holding the
+// overnight recorder samples from Trading 212 (12 of 12) moved in every five
+// minutes from Sunday 20:05 ET, an hour before the exchanges opened, and the
+// pace did not change at 21:00. Yahoo serves no night bar at all (1-minute
+// bars with pre/post on 2026-12-07 10:00 UTC: none from Friday 20:00 to Monday
+// 04:00 ET; `currentTradingPeriod` still pre 04:00, regular, post to 20:00).
+// So `overnight` stays 20:00: switching it to 21:00 would read an hour
+// Trading 212 trades as closed, freeze the night overlay and skip that hour in
+// the recorder. Were the board ever to follow the exchanges' clock instead,
+// the row would be `{ ...the row above, from: '2026-12-06', overnight: 21 * 60 }`,
+// and the server's `US_SESSION` is one object, not a table, whose Friday
+// dead zone reads `overnight` where it means `post`: both need an edit then.
 //
 // The server keeps the same times in `supabase/functions/_shared/us_market_calendar.ts`
 // (`US_SESSION`); `src/prices/us_calendar_parity.test.js` holds the two to

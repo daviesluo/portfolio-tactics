@@ -54,6 +54,15 @@ Deno.test("shouldRecord: overnight AND not weekend-dead-zone", () => {
   assertEquals(shouldRecord(new Date(Date.UTC(2026, 4, 30, 6, 0))), false);
 });
 
+Deno.test("shouldRecord: 23/5 (live 2026-12-06) keeps 20:00-21:00 ET, the exchanges' pause the ATSs trade through", () => {
+  // Sun 2026-12-06 19:55 EST → still the weekend; 20:05 EST → record (Trading 212's night prices moved from here that night).
+  assertEquals(shouldRecord(new Date(Date.UTC(2026, 11, 7, 0, 55))), false);
+  assertEquals(shouldRecord(new Date(Date.UTC(2026, 11, 7, 1, 5))), true);
+  // Mon 2026-12-07 20:30 EST, the exchanges' pause → record; Fri 2026-12-11 20:30 EST → the weekend.
+  assertEquals(shouldRecord(new Date(Date.UTC(2026, 11, 8, 1, 30))), true);
+  assertEquals(shouldRecord(new Date(Date.UTC(2026, 11, 12, 1, 30))), false);
+});
+
 Deno.test("isHolidaySession / shouldRecord: US HOLIDAY overnight is not recorded (the July-3 flat-line bug)", () => {
   // Fri 2026-07-03 is the observed Independence Day full closure.
   // Evening of the holiday EVE (Thu Jul 2, 21:00 ET = Jul 3 01:00 UTC) —
