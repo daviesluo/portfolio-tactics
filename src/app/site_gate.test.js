@@ -245,7 +245,9 @@ describe('the site gate: /__session', () => {
 describe('the site gate: its parts', () => {
   it('fails closed: the source, its CONFIG not filled by the build, sends nothing but a 503', async () => {
     const r = await worker.fetch(new Request(`${ORIGIN}/assets/app-0123abcd.js`, { headers: { cookie: `${COOKIE}=${await tok('admin')}` } }), env);
-    expect([r.status, await r.text()]).toEqual([503, 'The gate failed.\n']);
+    expect(r.status).toBe(503);
+    // It says what failed (here CONFIG null), on one line under the first.
+    expect(await r.text()).toMatch(/^The gate failed\.\nTypeError: [^\n]+\n$/);
   });
 
   it('/__gate says the gate is on and the app behind it is served, and names no file', async () => {
