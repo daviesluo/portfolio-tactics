@@ -369,8 +369,12 @@ export default {
     keys ??= keyStore(c, d);
     try {
       return await handle(req, env, c, { ...d, keys });
-    } catch {
-      return new Response('The gate failed.\n', { status: 503, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
+    } catch (e) {
+      // What failed is said, on the page and in the Pages log (2026-12-12: "The gate failed" alone, after a signed-in
+      // load, left nothing to read). The error's own name and message: the gate holds no secret they could carry.
+      const why = `${(/** @type {any} */ (e))?.name ?? 'Error'}: ${String((/** @type {any} */ (e))?.message ?? e)}`.replace(/\s+/g, ' ').slice(0, 300);
+      console.error('site gate failed', req.method, new URL(req.url).pathname, why);
+      return new Response(`The gate failed.\n${why}\n`, { status: 503, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
     }
   },
 };
