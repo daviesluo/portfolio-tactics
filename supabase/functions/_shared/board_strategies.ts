@@ -21,3 +21,8 @@ export function readBoardStrategies(_r: Rest): Promise<unknown[]> {
 export function readStrategyChart(_r: Rest, _ticker: string, _range: string, _interval: string, _nowMs: number): Promise<Array<{ date: string; close: number }> | null> {
   return Promise.resolve(null);
 }
+
+/** `readStrategyChart` with its reads kept a while (`chart`'s default): here the same none. */
+export function strategyChartCache(_clock: () => number = Date.now): typeof readStrategyChart {
+  return readStrategyChart;
+}
