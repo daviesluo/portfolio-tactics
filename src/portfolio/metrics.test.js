@@ -646,6 +646,48 @@ describe('quoteDayMove — what a Market Conditions card reads', () => {
     expect(quoteDayMove(d, '^VIX', true)).toEqual({ price: 5200, anchor: 5200, pct: 0 });
   });
 
+  // Davies, 2026-12-17 14:12 UTC, US pre-market, extended hours on: S&P Futures, NQ Futures, VIX, Brent and the 10Y all read
+  // "+0.00 0.00%". The quotes are the prices function's for that instant (Yahoo's public numbers); the card's anchor map was
+  // empty, and ^TNX never had one. Each live-priced card measured its live price against itself.
+  describe('extended hours on, pre-market, the close anchor missing (Davies, 2026-12-17: "extended hrs打开时这些都是0")', () => {
+    const ES = { lastPrice: 7114, extPrice: 7114, prevClose: 7032.75 };
+    const VIX = { lastPrice: 22.18, extPrice: 22.18, prevClose: 23.77 };
+    const TNX = { lastPrice: 4.949, extPrice: 4.949, prevClose: 4.895 };
+    const BZ = { lastPrice: 87.12, extPrice: 87.12, prevClose: 84.6 };
+
+    it('a future, an index and Brent read their move from the previous close, never a flat 0.00 %', () => {
+      expect(quoteDayMove(ES, 'ES=F', true).pct).toBeCloseTo(((7114 - 7032.75) / 7032.75) * 100, 9);   // +1.16 %
+      expect(quoteDayMove(VIX, '^VIX', true).pct).toBeCloseTo(((22.18 - 23.77) / 23.77) * 100, 9);     // -6.69 %
+      expect(quoteDayMove(TNX, '^TNX', true).pct).toBeCloseTo(((4.949 - 4.895) / 4.895) * 100, 9);     // +1.10 %
+      expect(quoteDayMove(BZ, 'BZ=F', true).pct).toBeCloseTo(((87.12 - 84.6) / 84.6) * 100, 9);        // +2.98 %
+      /** @type {Array<[any, string]>} */
+      const cards = [[ES, 'ES=F'], [VIX, '^VIX'], [TNX, '^TNX'], [BZ, 'BZ=F']];
+      for (const [d, t] of cards) expect(quoteDayMove(d, t, true).pct).not.toBe(0);
+    });
+
+    it('with the anchor, every card measures from the 16:00 ET bar, as before', () => {
+      expect(quoteDayMove({ ...ES, todayRegularClose: 7031.25 }, 'ES=F', true))
+        .toEqual({ price: 7114, anchor: 7031.25, pct: ((7114 - 7031.25) / 7031.25) * 100 });
+      expect(quoteDayMove({ ...TNX, todayRegularClose: 4.895 }, '^TNX', true).anchor).toBe(4.895);
+    });
+
+    it('crypto, whose last price the prices function pins to the 16:00 ET close, still falls back to it', () => {
+      const btc = { lastPrice: 43722.69, extPrice: 45192.38, prevClose: 45368.75 };
+      expect(quoteDayMove(btc, 'BTC-USD', true).anchor).toBe(43722.69);
+    });
+
+    it('an FX pair reads its live price, not the prices function\'s extended one (09:25 UTC\'s bar until 16:00 UK)', () => {
+      const gbp = { lastPrice: 1.2735, extPrice: 1.27908, prevClose: 1.2758, todayRegularClose: 1.27585 };
+      expect(quoteDayMove(gbp, 'GBPUSD=X', true))
+        .toEqual({ price: 1.2735, anchor: 1.27585, pct: ((1.2735 - 1.27585) / 1.27585) * 100 });
+    });
+
+    it('extended hours off is unchanged: the last price against the previous close', () => {
+      expect(quoteDayMove(ES, 'ES=F', false)).toEqual({ price: 7114, anchor: 7032.75, pct: ((7114 - 7032.75) / 7032.75) * 100 });
+      expect(quoteDayMove({ lastPrice: 1.2735, extPrice: 1.27908, prevClose: 1.2758 }, 'GBPUSD=X', false).price).toBe(1.2735);
+    });
+  });
+
   it('falls back to the quote\'s own dayPct without a price, and to nothing without a quote', () => {
     expect(quoteDayMove({ dayPct: 0.5 }, '^GSPC', false)).toEqual({ price: null, anchor: null, pct: 0.5 });
     expect(quoteDayMove(undefined, '^GSPC', false)).toEqual({ price: null, anchor: null, pct: null });

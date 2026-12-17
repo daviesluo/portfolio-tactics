@@ -168,6 +168,21 @@ describe('computeChartGeometry — ext-mode anchor selection', () => {
     expect(out.anchorClose).toBe(200); // falls back to the normal order
   });
 
+  // Davies, 2026-12-17, US pre-market, extended hours on: ES=F's card read 0.00 %, and its modal anchored at the same
+  // live last price (`lastPriceAny` first). A future, an FX pair or an index (`lastIsRunning`) takes its series' close bar,
+  // as its card does, and its previous close where the series has none (^TNX).
+  it('anchors a running quote (a future, ^VIX, ^TNX) at its close bar or prevClose, never its live lastPrice', () => {
+    const points = intradayPoints();
+    const run = (refs, idx) => computeChartGeometry({
+      series: points, points, rangeKey: '1D', useExt: true, isRatioRange: false, overnightDot: null,
+      regularCloseIdx: idx, dimensions: DIMS, anchorRefs: { ...NO_REFS, ...refs },
+    }).anchorClose;
+    expect(run({ lastPriceAny: 104, prevCloseAny: 95, lastIsRunning: true }, 3)).toBe(points[3].close);
+    expect(run({ lastPriceAny: 104, prevCloseAny: 95, lastIsRunning: true }, -1)).toBe(95);
+    // The old order: the live last price, 0.00 % against the latest print.
+    expect(run({ lastPriceAny: 104, prevCloseAny: 95 }, 3)).toBe(104);
+  });
+
   it('leaves the US-equity path untouched (anchorAtPrevClose absent)', () => {
     const points = intradayPoints();
     const out = computeChartGeometry({

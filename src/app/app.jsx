@@ -13,7 +13,7 @@ import { refreshPrices, fetchTickers } from '../prices/yahoo_fetch.js';
 import { needsViewQuote, withViewQuote } from './view_quote.js';
 import { createQuoteGuard, holdMessage } from '../prices/quote_band.js';
 import { loadRangeCache } from '../prices/cache.js';
-import { fetchTodayRegularClose, fetchHistoricalBatch } from '../prices/historical.js';
+import { fetchTodayRegularClose, fetchHistoricalBatch, nextTodayCloses, TODAY_CLOSES_TTL_MS } from '../prices/historical.js';
 import { usMarketPhase, usMarketHoursUtc, usSessionUtcMins, usOvernightRunning, isWeekendDeadZone } from '../prices/market_hours.js';
 import { Storage } from './storage.js';
 import { POSITION_COORDS } from '../portfolio/positions.js';
@@ -1016,7 +1016,7 @@ function Board({ isReadOnly, agents = false }) {
     // regular hours use prevClose), and the 30-min throttle keeps the
     // 5d/5m pull for 15 symbols off every tick.
     const wantTodayCloses = refreshPhase !== "regular"
-      && (Date.now() - todayClosesRef.current.ts > 30 * 60 * 1000);
+      && (Date.now() - todayClosesRef.current.ts > TODAY_CLOSES_TTL_MS);
     const [{ updates: fetched, source: src, sources, alt }, mcResult, todayClosesFresh, extSeries, t212Holdings, t212OrderRead] = await Promise.all([
       refreshPrices(portfolio, { confirm: quoteGuard.pending() }),
       fetchTickers(MC_TICKERS),
@@ -1063,7 +1063,9 @@ function Board({ isReadOnly, agents = false }) {
     // Refresh the cache when we fetched this tick; otherwise reuse it. Apply
     // whichever map we have so the MC ext-on anchor stays populated even on
     // the throttled ticks.
-    if (todayClosesFresh) todayClosesRef.current = { ts: Date.now(), data: todayClosesFresh };
+    // An answer short of any card's anchor (a failed or partial read) is asked for again within minutes
+    // (`nextTodayCloses`), never held for the full 30.
+    todayClosesRef.current = nextTodayCloses(todayClosesRef.current, todayClosesFresh, MC_TICKERS, Date.now());
     if (mcResult) {
       for (const [t, c] of Object.entries(todayClosesRef.current.data)) {
         if (mcResult[t]) mcResult[t].todayRegularClose = c;

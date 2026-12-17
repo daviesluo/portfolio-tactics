@@ -5,7 +5,7 @@
 // multi-year data. (fetchHistoricalBatch's Edge/proxy strategy is
 // pinned separately in utils.test.js.)
 import { describe, it, expect, vi } from 'vitest';
-import { trimCnFundToRange } from './historical.js';
+import { trimCnFundToRange, closeAnchorOf, nextTodayCloses, TODAY_CLOSES_TTL_MS, TODAY_CLOSES_RETRY_MS } from './historical.js';
 
 const DAY = 86_400_000;
 const ymd = (msAgo) => new Date(Date.now() - msAgo).toISOString().slice(0, 10);
@@ -114,5 +114,64 @@ describe('fetchHistorical — does not blacklist a healthy proxy that loses the 
       globalThis.fetch = origFetch;
       clearProxyBackoff();
     }
+  });
+});
+
+// The Market Conditions cards' extended-hours anchor (Davies, 2026-12-17, US pre-market, 14:12 UTC: "extended hrs打开时
+// 这些都是0，有问题"). Bars as Yahoo served them that day (5-minute, UTC stamps, public prices).
+describe('closeAnchorOf — the price at the most recent US close that has occurred', () => {
+  const at = (iso) => Date.parse(iso);
+  const ES = [
+    { date: '2026-12-16T20:55', close: 7049.25 },
+    { date: '2026-12-16T21:00', close: 7031.25 },   // Wednesday's 16:00 ET bar
+    { date: '2026-12-16T21:05', close: 7033.5 },
+    { date: '2026-12-17T14:10', close: 7114 },
+  ];
+  // ^TNX trades 08:20-15:00 ET: no bar at 16:00 on any day.
+  const TNX = [
+    { date: '2026-12-16T13:20', close: 4.873 },
+    { date: '2026-12-16T19:55', close: 4.895 },
+    { date: '2026-12-17T13:20', close: 4.947 },
+    { date: '2026-12-17T14:10', close: 4.949 },
+  ];
+
+  it('pre-market reads yesterday\'s 16:00 ET bar, never a bar of today before today\'s close', () => {
+    expect(closeAnchorOf(ES, at('2026-12-17T14:12:00Z'))).toBe(7031.25);
+  });
+
+  it('takes the last bar before the close for a series with none at it: ^TNX had no anchor at all, so its card read 0.00 %', () => {
+    expect(closeAnchorOf(TNX, at('2026-12-17T14:12:00Z'))).toBe(4.895);
+    // After Thursday's close, Thursday's last bar.
+    expect(closeAnchorOf([...TNX, { date: '2026-12-17T19:55', close: 4.93 }], at('2026-12-17T21:30:00Z'))).toBe(4.93);
+  });
+
+  it('a weekend reads Friday\'s close, an early close its 13:00 ET bar, and nothing qualifies in an empty series', () => {
+    const fri = [{ date: '2026-12-11T21:00', close: 100 }, { date: '2026-12-11T22:00', close: 101 }, { date: '2026-12-13T23:05', close: 102 }];
+    expect(closeAnchorOf(fri, at('2026-12-13T23:10:00Z'))).toBe(100);
+    // 2026-11-27, the Friday after Thanksgiving: the session ends at 13:00 ET (18:00 UTC).
+    const half = [{ date: '2026-11-27T18:00', close: 50 }, { date: '2026-11-27T18:05', close: 51 }];
+    expect(closeAnchorOf(half, at('2026-11-27T19:00:00Z'))).toBe(50);
+    expect(closeAnchorOf([], at('2026-12-17T14:12:00Z'))).toBeNull();
+    expect(closeAnchorOf(null, at('2026-12-17T14:12:00Z'))).toBeNull();
+  });
+});
+
+describe('nextTodayCloses — a failed or partial read is asked for again within minutes', () => {
+  const NOW = 1_800_000_000_000;
+  const prev = { ts: NOW - 31 * 60_000, data: { 'ES=F': 7031.25 } };
+
+  it('keeps the cache when nothing was asked, and a complete answer for the full 30 minutes', () => {
+    expect(nextTodayCloses(prev, null, ['ES=F'], NOW)).toBe(prev);
+    expect(nextTodayCloses(prev, { 'ES=F': 7031.25, '^TNX': 4.895 }, ['ES=F', '^TNX'], NOW))
+      .toEqual({ ts: NOW, data: { 'ES=F': 7031.25, '^TNX': 4.895 } });
+  });
+
+  it('dates an answer short of a card so the next ask comes after the retry, not the 30 minutes ({} was kept 30)', () => {
+    const empty = nextTodayCloses(prev, {}, ['ES=F', '^TNX'], NOW);
+    expect(empty.data).toEqual({});
+    expect(NOW + TODAY_CLOSES_RETRY_MS - empty.ts).toBe(TODAY_CLOSES_TTL_MS);
+    const partial = nextTodayCloses(prev, { 'ES=F': 7031.25 }, ['ES=F', '^TNX'], NOW);
+    expect(partial.data).toEqual({ 'ES=F': 7031.25 });
+    expect(NOW + TODAY_CLOSES_RETRY_MS - partial.ts).toBe(TODAY_CLOSES_TTL_MS);
   });
 });

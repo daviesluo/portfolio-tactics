@@ -5,7 +5,7 @@
 // pull in fetch plumbing / market hours / Storage.
 
 import { fxRateToUSD } from './fx.js';
-import { isUsEquity, isEuroExchange, isCnFund, isCrypto, isIndex } from '../prices/ticker_class.js';
+import { isUsEquity, isEuroExchange, isCnFund, isCrypto, isIndex, isForex, lastPriceRuns } from '../prices/ticker_class.js';
 import { foreignSessionIsOpen, isForeignListing } from '../prices/market_hours.js';
 
 // Yahoo's `postMarketPrice` for OTC ADRs like NSRGY is bogus — it
@@ -288,13 +288,23 @@ export function previousCloseValue(portfolio, marketData) {
 /**
  * The move a Market Conditions card shows for one quote: the price it
  * reads, the anchor it measures from, and the percentage between them.
- * With extended hours on (outside the session) a futures or stock card
- * reads its extended price against today's regular close; an index never
- * takes an extended price (Yahoo ships a synthetic one for ^VIX, which the
- * drill modal rejects). Otherwise it is the last price against the
- * previous close. The card draws it, and the performance panel's 24H S&P
- * line with extended hours off is measured on the same anchor and ends on
- * the same price, so the two cannot read differently.
+ * With extended hours on (outside the session) a card measures from the
+ * most recent US regular close (`todayRegularClose`, `closeAnchorOf` in
+ * prices/historical.js). A future reads its extended price; an index never
+ * takes one (Yahoo ships a synthetic one for ^VIX, which the drill modal
+ * rejects), nor does FX: the prices function picks an FX pair's extended
+ * price by US hours on London's clock, so from 09:30 to 16:00 UK it was the
+ * 09:25 bar, hours old, while `lastPrice` is live. Without that anchor a
+ * quote whose price is still running (`lastPriceRuns`: futures, FX, an index)
+ * is measured from its previous close; only one frozen at its close
+ * (crypto, as the prices function pins it) from its last price. Until
+ * 2026-12-17 every card fell back to its last price, so a future, ^VIX,
+ * ^TNX or Brent read its live price against itself, +0.00 0.00 %, whenever
+ * the anchor was missing, and ^TNX's always was (Davies: "extended hrs打开时
+ * 这些都是0，有问题"). Otherwise it is the last price against the previous
+ * close. The card draws it, and the performance panel's 24H S&P line with
+ * extended hours off is measured on the same anchor and ends on the same
+ * price, so the two cannot read differently.
  * @param {{ lastPrice?: number, prevClose?: number, extPrice?: number | null,
  *   todayRegularClose?: number, dayPct?: number } | null | undefined} d
  * @param {string} ticker
@@ -303,10 +313,12 @@ export function previousCloseValue(portfolio, marketData) {
  */
 export function quoteDayMove(d, ticker, useExt) {
   if (!d) return { price: null, anchor: null, pct: null };
-  const price = (useExt && !isIndex(ticker) && d.extPrice != null && d.extPrice > 0) ? d.extPrice : (d.lastPrice ?? null);
+  const takesExt = useExt && !isIndex(ticker) && !isForex(ticker) && d.extPrice != null && d.extPrice > 0;
+  const price = takesExt ? /** @type {number} */ (d.extPrice) : (d.lastPrice ?? null);
   /** @type {number | null} */
   let anchor;
   if (useExt && typeof d.todayRegularClose === 'number' && d.todayRegularClose > 0) anchor = d.todayRegularClose;
+  else if (useExt && lastPriceRuns(ticker) && d.prevClose && d.prevClose > 0) anchor = d.prevClose;
   else if (useExt && d.lastPrice && d.lastPrice > 0) anchor = d.lastPrice;
   else anchor = d.prevClose ?? d.lastPrice ?? null;
   const pct = (price != null && anchor != null && anchor > 0)

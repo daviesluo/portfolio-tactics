@@ -994,11 +994,12 @@ function MarketConditions({ marketData, extendedHours, phase, className = '', on
         //
         // Anchor for "since the most recent 16:00 ET close that has
         // occurred". In ext mode every MC ticker has todayRegularClose
-        // populated by app.jsx (same bar the modal looks up via
-        // regularCloseIdx). When that lookup misses (cold weekend, fetch
-        // hiccup), fall back to lastPrice — matches the modal's
-        // useExt+regularCloseIdx<0 fallback so the card still reports
-        // the same number as the modal even on the unhappy path. In
+        // populated by app.jsx (`closeAnchorOf`, the bar the modal looks
+        // up via regularCloseIdx). When that lookup misses (cold weekend,
+        // fetch hiccup), a quote whose price is still running (a future,
+        // FX, an index) falls back to its prevClose, as the modal does
+        // (`lastIsRunning`), never to its own live price: that read
+        // +0.00 0.00% on every such card (Davies, 2026-12-17). In
         // regular hours we use prevClose, also matching the modal.
         //
         // Both live in `quoteDayMove` (metrics.js), which the performance

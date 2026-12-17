@@ -14,6 +14,15 @@ import { isBoardStrategy } from '../portfolio/board_strategies.js';
 /** @param {string} ticker */ export const isCnFund    = (ticker) => /^\d{6}$/.test(ticker);
 /** @param {string} ticker */ export const isPvt       = (ticker) => /\.PVT$/i.test(ticker);
 /**
+ * A quote whose `lastPrice` can still be moving outside the US regular session, so it is never "today's close":
+ * futures and FX trade round the clock, and an index's Yahoo price runs whenever its own market does (^VIX and ^TNX
+ * read live from before 09:00 ET). Measured from it in extended hours, such a card printed its own price against
+ * itself, a flat 0.00 % (Davies, 2026-12-17). Crypto is not one: the prices function pins its `lastPrice` to the
+ * 16:00 ET close outside the session. US stocks are not: Yahoo freezes theirs at the close.
+ * @param {string} ticker
+ */
+export const lastPriceRuns = (ticker) => isFutures(ticker) || isForex(ticker) || isIndex(ticker);
+/**
  * The board's slots fed by a private module (portfolio/board_strategies.js names them): no listing, valued from their own
  * marks round the clock, in pounds. Not a US equity, not a fund with one NAV a day.
  * @param {string} ticker
