@@ -18,7 +18,7 @@ import {
   clearProxyBackoff,
   mapWithConcurrency,
 } from './proxy_chain.js';
-import { usMarketHoursUtc, isUsCloseStamp } from './market_hours.js';
+import { usCloseOnUtc } from './market_hours.js';
 import { EDGE_PRICES_URL, EDGE_ANON_KEY } from './yahoo_fetch.js';
 import { getAppToken } from '../app/auth.js';
 
@@ -399,36 +399,82 @@ export async function fetchHistoricalBatch(symbols, range = "ytd", interval = "1
   return out;
 }
 
-// Returns { ticker: <close at the most recent 16:00 ET bar in the
-// fetched series> } — the user's mental model of "today's % move" is
+// Returns { ticker: <its close at the most recent US regular close that
+// has occurred> } — the user's mental model of "today's % move" is
 // "since the most recent 16:00 ET regular close that has occurred",
 // which during AH/PM is today's close but overnight / pre-market is
 // yesterday's. Used by the MC cards (futures) so they share an anchor
 // with the perf chart legend and the ticker-drill modal.
 //
 // Implementation: pull a 5-day intraday window (so we're sure to have
-// at least one regular-close bar even at 3am ET pre-market) and walk
-// backwards for the latest bar at its own day's close (`isUsCloseStamp`:
-// 16:00 ET, 13:00 on an early close, no day without a session). The
-// previous "must be today's UTC date" restriction broke the lookup at
-// every BST 8am refresh — todayUtc was the new day, no 16:00 ET bar
-// existed on it yet, and the cards silently fell back to dayPct.
-//
-// Falls through silently when no close bar can be found (cold weekend,
-// fetch failure) — caller should fall back to marketData.prevClose.
+// at least one regular-close bar even at 3am ET pre-market) and take
+// `closeAnchorOf` of each series. Falls through silently when no bar
+// can be found (cold weekend, fetch failure): the card then measures
+// from the quote's previous close (`quoteDayMove`).
 export async function fetchTodayRegularClose(tickers) {
   const list = Array.from(new Set((tickers || []).filter(Boolean)));
   if (list.length === 0) return {};
   const batch = await fetchHistoricalBatch(list, "5d", "5m", true);
-  const mh = usMarketHoursUtc(new Date());
+  const now = Date.now();
   /** @type {Record<string, number>} */
   const out = {};
   for (const t of list) {
-    const series = batch[t];
-    if (!Array.isArray(series) || series.length === 0) continue;
-    for (let i = series.length - 1; i >= 0; i--) {
-      if (isUsCloseStamp(series[i].date, mh)) { out[t] = series[i].close; break; }
-    }
+    const c = closeAnchorOf(batch[t], now);
+    if (c != null) out[t] = c;
   }
   return out;
+}
+
+/**
+ * A 5-minute series' price at the most recent US regular close that has
+ * occurred by `nowMs` (16:00 ET, 13:00 on an early close, never a day with
+ * no session): the close of its latest bar stamped at or before that
+ * instant. The bar AT the close where there is one (Yahoo stamps one for
+ * stocks, indices, futures, crypto and FX), the bar before it otherwise:
+ * ^TNX's day ends at 15:00 ET, and the old rule, a bar exactly at 16:00 or
+ * nothing, gave it no anchor at all, so its card read a flat 0.00 % all
+ * through extended hours (Davies, 2026-12-17: "extended hrs打开时这些都是0").
+ * A bar of today before today's close has not yet happened is passed over:
+ * pre-market, the anchor is yesterday's close. Null when no bar qualifies.
+ * @param {Array<{ date: string, close: number }> | null | undefined} series  dates `YYYY-MM-DDTHH:MM`, UTC
+ * @param {number} nowMs
+ * @returns {number | null}
+ */
+export function closeAnchorOf(series, nowMs) {
+  if (!Array.isArray(series)) return null;
+  for (let i = series.length - 1; i >= 0; i--) {
+    const p = series[i];
+    const d = p?.date;
+    if (typeof d !== 'string' || d.length < 16 || !(Number(p.close) > 0)) continue;
+    const c = usCloseOnUtc(d);
+    if (!c) continue;
+    const closeMs = Date.parse(`${d.slice(0, 10)}T${String(c.hh).padStart(2, '0')}:${String(c.mm).padStart(2, '0')}:00Z`);
+    const barMs = Date.parse(`${d.slice(0, 16)}:00Z`);
+    if (closeMs <= nowMs && barMs <= closeMs) return p.close;
+  }
+  return null;
+}
+
+// How long the MC anchors are kept before they are asked for again: a
+// complete answer for 30 minutes (the value changes once a day), one that
+// left a card without its anchor for 2, so a failed or partial read is
+// not held for half an hour (Davies, 2026-12-17: `{}` from a failed fetch
+// was kept as the anchors for 30 minutes, every live-quoted card at 0.00 %).
+export const TODAY_CLOSES_TTL_MS = 30 * 60 * 1000;
+export const TODAY_CLOSES_RETRY_MS = 2 * 60 * 1000;
+
+/**
+ * The anchors' cache after a refresh: `fresh` is this refresh's answer (null
+ * when it did not ask). An answer missing any of `wanted` is kept, but dated so
+ * the next refresh after `TODAY_CLOSES_RETRY_MS` asks again.
+ * @param {{ ts: number, data: Record<string, number> }} prev
+ * @param {Record<string, number> | null} fresh
+ * @param {string[]} wanted
+ * @param {number} nowMs
+ * @returns {{ ts: number, data: Record<string, number> }}
+ */
+export function nextTodayCloses(prev, fresh, wanted, nowMs) {
+  if (!fresh) return prev;
+  const complete = wanted.every((t) => Number(fresh[t]) > 0);
+  return { ts: complete ? nowMs : nowMs - TODAY_CLOSES_TTL_MS + TODAY_CLOSES_RETRY_MS, data: fresh };
 }

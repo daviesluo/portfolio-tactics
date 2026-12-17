@@ -76,6 +76,7 @@ function niceStep(r) {
  *   maSeries2?:   Array<number | null> | null,
  *   vwapSeries?:  Array<number | null> | null,
  *   anchorAtPrevClose?: boolean,
+ *   lastIsRunning?: boolean,
  * }} AnchorRefs
  *
  * @typedef {{
@@ -120,7 +121,7 @@ export function computeChartGeometry({
 }) {
   const { padL, padR: _padR, padT, padB: _padB, cW, cH } = dimensions;
   const { lastPriceAny, prevCloseAny, pe3yAvg, ps3yAvg, maSeries, maSeries2, vwapSeries,
-          anchorAtPrevClose } = anchorRefs;
+          anchorAtPrevClose, lastIsRunning } = anchorRefs;
 
   // ----- 1. anchorClose
   // The headline %'s denominator. 1D anchor at today's regular close
@@ -148,13 +149,21 @@ export function computeChartGeometry({
   // the heatmap show SAND (MBG.SG) moving while its modal read [•] %.
   // prevClose gives the live local-session move, which is what
   // computeMetrics puts on the tile for the same row.
+  //
+  // `lastIsRunning` (ticker_class.js `lastPriceRuns`: a future, an FX pair,
+  // an index) skips `lastPriceAny` the same way for the Market Conditions
+  // tickers: ES=F's or ^VIX's last price is live before the open, so the
+  // modal read the 0.00 % their cards did (Davies, 2026-12-17). They take
+  // the series' own close bar, as the card's anchor (`closeAnchorOf`), and
+  // their previous close where the series has none (^TNX, whose day ends
+  // at 15:00 ET).
   let anchorClose = null;
   if (series && series.length > 0) {
     if (rangeKey === '1D') {
       if (useExt) {
         if (anchorAtPrevClose && prevCloseAny && prevCloseAny > 0) {
           anchorClose = prevCloseAny;
-        } else if (lastPriceAny && lastPriceAny > 0) {
+        } else if (!lastIsRunning && lastPriceAny && lastPriceAny > 0) {
           anchorClose = lastPriceAny;
         } else if (regularCloseIdx >= 0) {
           anchorClose = series[regularCloseIdx].close;
