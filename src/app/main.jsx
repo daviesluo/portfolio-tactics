@@ -5,10 +5,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './fonts.css';
 import './styles.css';
-// DAY-MODE: the light themes, as values of the tokens the sheet above defines.
-import './themes.css';
 import App from './app.jsx';
-import { applyStoredTheme, watchSystemTheme } from './theme_pref.js';
 import { reportError } from './ops_error.js';
 import { healRejection, installStylesheetRecovery } from './chunk_recovery.js';
 
@@ -35,12 +32,6 @@ if (typeof window !== 'undefined') {
 // A lazy page's stylesheet that fails to load is asked for again on its own, so the page is never drawn without it
 // (chunk_recovery.js, 2026-11-27).
 if (typeof window !== 'undefined') installStylesheetRecovery(window);
-
-// DAY-MODE: the theme was drawn before the first paint by the build's own script (app/theme_build.js); drawing the
-// stored choice again here costs nothing and covers a visit on which that script did not arrive. Then the page
-// follows the device while the choice is Auto.
-applyStoredTheme();
-watchSystemTheme();
 
 createRoot(/** @type {HTMLElement} */ (document.getElementById('root'))).render(
   // StrictMode double-renders effects in dev to surface missing-cleanup
