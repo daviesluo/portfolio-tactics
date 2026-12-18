@@ -36,14 +36,13 @@
   --role-fwd: #ff9064; /* the OKLCH orange (L 0.78, C 0.16, h 40) as sRGB draws it: outside sRGB as it was written */
   --role-gk: oklch(0.72 0.04 280);
 
-  /* THEME TOKENS (DAY-MODE, 2026-11-25): every colour a rule or a component used to write out is one of these, so a
-     theme is a set of values and nothing else (app/themes.css holds the light ones). Their values here are the dark
-     theme's, as it was drawn: `app/themes.test.js` holds each to the colour it replaced. */
+  /* COLOUR TOKENS (DAY-MODE, 2026-11-25; its light themes removed 2026-12-18, Davies: "主页菜单里的theme部分都删了，就留原来的
+     dark模式就行"): every colour a rule or a component used to write out is one of these. Their values are the dark
+     site's, as it was drawn: `app/themes.test.js` holds each to the colour it replaced. */
   --chalk-rgb: 244, 239, 227;      /* the ink, for washes, hairlines and chart text at any alpha */
   --bg-rgb: 12, 19, 16;
   --hi-rgb: 255, 255, 255;         /* the lighter wash of some cards and the pitch's stripes */
-  /* Wells and shadows, one token a strength: each is the black the rule wrote out, and a light theme's is its ink at a
-     fraction of that strength. (A strength worked out in the rule, `calc(0.7 * k)`, drew a shadow's edge one level off.) */
+  /* Wells and shadows, one token a strength: each is the black the rule wrote out. (A strength worked out in the rule, `calc(0.7 * k)`, drew a shadow's edge one level off.) */
   --shade-18: rgba(0,0,0,0.18);
   --shade-22: rgba(0,0,0,0.22);
   --shade-25: rgba(0,0,0,0.25);
@@ -573,17 +572,6 @@ body {
   color: var(--chalk); font-size: 13px; padding: 8px 10px; border-radius: 4px;
 }
 .header-menu-item:hover { background: rgba(var(--chalk-rgb), 0.08); }
-/* DAY-MODE: the theme, at the menu's foot (board/header_sidebar.jsx `ThemePicker`). A ruled-off group under a small
-   label; each row a swatch of the theme's page colour, its name, and a tick on the one chosen. */
-.theme-picker { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-2); }
-.header-menu-label {
-  padding: 6px 10px 3px; font-family: var(--font-mono); font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--chalk-dim);
-}
-.header-menu-item.theme-item { display: flex; align-items: center; gap: 9px; padding: 7px 10px; }
-.theme-sw { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 1px solid var(--chalk-mute); }
-.theme-item.on .theme-name { font-weight: 600; }
-.theme-tick { margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--chalk-dim); }
 
 /* Holdings list table (☰ → Holding list). */
 .hl-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
