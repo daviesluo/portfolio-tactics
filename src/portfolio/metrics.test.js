@@ -7,7 +7,7 @@
 
 import { pctIsFlat } from '../app/formatters.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { computeMetrics, previousCloseValue, quoteDayMove, fxPendingOf } from './metrics.js';
+import { computeMetrics, previousCloseValue, quoteDayMove, fxPendingOf, extPriceIsTrusted } from './metrics.js';
 import { fxRateToUSD, fxToUSD, fxPendingFor } from './fx.js';
 
 // --- fxRateToUSD --------------------------------------------------
@@ -770,5 +770,23 @@ describe('fxPendingOf / fxPendingFor — dollar figures wait for the exchange ra
     expect(fxPendingFor([book.holdings.ACME, sold], {}, true)).toBe(false);
     expect(fxPendingFor([book.holdings.ACME, sold], rates, false)).toBe(false);
     expect(fxPendingFor([book.holdings.ACME, book.holdings.CASH], {}, false)).toBe(false);
+  });
+});
+
+describe('extPriceIsTrusted — the one verdict on an extended-hours quote, the board\'s and the performance panel\'s', () => {
+  // 2026-12-21: the panel's live point took any extended-hours quote, the board only one it trusts, so a rejected quote put
+  // the chart's right edge off PORTFOLIO by the gap (perf-matrix-quotes.mjs `WEEKEND_EXT`, BETA at 108 on a close of 100).
+  it('follows the series check when it ran, the 5 % heuristic when it did not, and any live price for crypto', () => {
+    expect(extPriceIsTrusted('BETA', { lastPrice: 100, extPrice: 108, extPriceTrusted: false })).toBe(false);
+    expect(extPriceIsTrusted('BETA', { lastPrice: 100, extPrice: 108, extPriceTrusted: true })).toBe(true);
+    expect(extPriceIsTrusted('BETA', { lastPrice: 100, extPrice: 108 })).toBe(false);
+    expect(extPriceIsTrusted('BETA', { lastPrice: 100, extPrice: 103 })).toBe(true);
+    expect(extPriceIsTrusted('BTC-USD', { lastPrice: 100, extPrice: 130, extPriceTrusted: false })).toBe(true);
+    expect(extPriceIsTrusted('BETA', { lastPrice: 100, extPrice: null })).toBe(false);
+  });
+  it('is the price computeMetrics values a holding at with the switch on', () => {
+    const pf = (h) => ({ positions: { ST: { role: 'FWD', tickers: ['BETA'] } }, holdings: { BETA: { shares: 10, cost: 90, currency: 'USD', ...h } } });
+    expect(computeMetrics(pf({ lastPrice: 100, extPrice: 108, extPriceTrusted: false }), { extended: true }).marketValue).toBe(1000);
+    expect(computeMetrics(pf({ lastPrice: 100, extPrice: 108, extPriceTrusted: true }), { extended: true }).marketValue).toBe(1080);
   });
 });

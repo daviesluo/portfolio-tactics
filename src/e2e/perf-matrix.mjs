@@ -455,7 +455,8 @@ function snapshotRows(mode) {
 //     That was so before this change and is reported, not changed, by it.
 //   in the session: B = [•] (Wed [•]:[•] [•]), V_first [•] V_end [•] (live [•]) -> +[•] % both.
 //   after the close: B = V_first = [•] (Thu [•]:[•] [•]), V_end [•] -> +[•] % both.
-//   a Saturday: B = V_first = [•] (Fri [•]:[•] [•]), V_end [•] -> +[•] % both.
+//   a Saturday: B = V_first = [•] (Fri [•]:[•] [•]), V_end [•] -> +[•] % both. The futures have stopped, so the book
+//     goes on past their last print to the current minute (`bookTailDates`, [•]-[•]-[•]): four points to the futures' three.
 const S_TIMES = ['13:30', '15:00', '17:00', '19:55'];
 const S_DAYS = {
   '2026-09-16': { ACME: [190, 195, 205, 210], '^GSPC': [4950, 4980, 5010, 5050] },
@@ -867,6 +868,10 @@ async function run() {
     ? await privateCases.runQuotesWeekend({ browser, port: () => PORT, b64url, trackInflight, settledPanel, sessionBook, sessionBars, near, pctOf })
     : { failures: 0, cases: 0 };
   failures += weekend.failures;
+  const weekendExt = privateCases
+    ? await privateCases.runWeekendExt({ browser, port: () => PORT, b64url, trackInflight, settledPanel, sessionBook, sessionBars, near })
+    : { failures: 0, cases: 0 };
+  failures += weekendExt.failures;
 
   await browser.close();
   server.close();
@@ -882,7 +887,8 @@ async function run() {
   }
   console.log(`\n${failures === 0 ? 'ALL GREEN' : failures + ' FAILURES'} across ${results.length} cases at ${CLOCK.toISOString()}`
     + ` and ${sessions.cases} 24H cases at their own four instants`
-    + (privateCases ? ` and ${weekend.cases} cases of a strategy's weekend deposit` : ''));
+    + (privateCases ? ` and ${weekend.cases} cases of a strategy's weekend deposit` : '')
+    + (privateCases ? ` and ${weekendExt.cases} of a weekend with extended hours on` : ''));
   process.exit(failures === 0 ? 0 : 1);
 }
 

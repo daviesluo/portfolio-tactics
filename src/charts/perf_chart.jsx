@@ -38,7 +38,7 @@ import {
   moneyTicks, fmtAxisMoney, fmtChipMoney, windowPct, provenanceSplitIndex,
 } from './investment_view.js';
 import { reportError } from '../app/ops_error.js';
-import { previousCloseValue, quoteDayMove } from '../portfolio/metrics.js';
+import { previousCloseValue, quoteDayMove, extPriceIsTrusted } from '../portfolio/metrics.js';
 import { fmtDayMonth, fmtMonth } from '../app/formatters.js';
 import {
   mergeOvernightSeries,
@@ -109,6 +109,43 @@ export function liveEdgeDate(rangeKey, lastBarDate, nowMs) {
   const gap = nowMin - last;
   if (gap < LIVE_EDGE_MIN_MS || gap > maxGap) return null;
   return new Date(nowMin).toISOString().slice(0, 16);
+}
+
+// The book's points past the benchmark's last print once the benchmark has stopped, with extended hours on: every bar of
+// the book's holdings after that print (their after-hours trade, a board strategy's NAV, a recorded sample) and the current
+// minute, the live point; [] when there are none to add. Davies (2026-12-21): "之前周末打开extended hours会显示最后一个点跳高".
+// `liveEdgeDate` gives the book the current minute only while the benchmark trades; after it stops, its last bar was the
+// right edge, valued live. At a weekend that is Friday's 16:55 ET futures bar, and everything the book did after it (the
+// after-hours trade to 20:00 ET, the strategies' NAV all weekend) was drawn as one step between the futures' last two
+// bars, in the panel's index spacing a cliff. Extended hours off keeps it: its window is the latest regular session, its
+// stocks priced at their close, and its end is DAY CHANGE. The benchmark's line still ends at its own last print.
+/**
+ * @param {string} rangeKey
+ * @param {boolean} extendedHours
+ * @param {string} lastBarDate  the benchmark's last print, `YYYY-MM-DDTHH:MM` UTC
+ * @param {number} nowMs
+ * @param {Record<string, {date: string}[]> | null | undefined} bars  the holdings' bars as the panel values them
+ * @param {string[]} tickers  the holdings whose bars count
+ * @returns {string[]}  ascending minutes, the last the current one
+ */
+export function bookTailDates(rangeKey, extendedHours, lastBarDate, nowMs, bars, tickers) {
+  const maxGap = LIVE_EDGE_MAX_MS[/** @type {'1D' | '1W'} */ (rangeKey)];
+  if (!extendedHours || !maxGap || typeof lastBarDate !== 'string' || !Number.isFinite(nowMs)) return [];
+  const last = parseChartDateUTC(lastBarDate).getTime();
+  if (!Number.isFinite(last)) return [];
+  const nowMin = Math.floor(nowMs / 60000) * 60000;
+  if (nowMin - last <= maxGap) return [];   // still trading (`liveEdgeDate`), or the same minute
+  const nowKey = new Date(nowMin).toISOString().slice(0, 16);
+  const from = new Date(last).toISOString().slice(0, 16);
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const t of tickers) {
+    for (const b of bars?.[t] || []) {
+      const d = b?.date;
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(d) && d > from && d < nowKey) out.add(d);
+    }
+  }
+  return [...[...out].sort(), nowKey];
 }
 
 // How old the benchmark's bars may get on 24H and 1W before they are asked
@@ -1063,7 +1100,9 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
       tickerMarketData[t] = {
         prevClose: h.prevClose,
         lastPrice: h.lastPrice,
-        extPrice: h.extPrice ?? null,
+        // The live point prices a holding at its extended-hours quote only where the board does (`extPriceIsTrusted`), so
+        // the right edge is PORTFOLIO: a quote the board rejected put it above or below by the gap (2026-12-21).
+        extPrice: extPriceIsTrusted(t, h) ? (h.extPrice ?? null) : null,
         dayPct: h.dayPct,
       };
     }
@@ -1114,7 +1153,10 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
     // is then valued like every other point, from the bars.
     const lastSpDate = spWindow[spWindow.length - 1].date;
     const edgeDate = liveEdgeDate(rangeKey, lastSpDate, Date.now());
-    const liveAnchorDate = edgeDate ?? lastSpDate;
+    // With extended hours on and the benchmark stopped (a weekend, the futures' daily halt), the book goes on past its
+    // last print on its own bars to the current minute (`bookTailDates`), the last of them the live point.
+    const tail = edgeDate ? [] : bookTailDates(rangeKey, extendedHours, lastSpDate, Date.now(), histWithRecorded, tickers);
+    const liveAnchorDate = edgeDate ?? (tail.length > 0 ? tail[tail.length - 1] : lastSpDate);
     const ytdOpts = {
       portfolio, tickerSeries, marketData: tickerMarketData,
       yearStart: anchorDate, yearStartDate, todayMs, liveAnchorDate, useExt, fxToUSD,
@@ -1148,7 +1190,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
       // +14.81 % against +16.00 % again.
     };
 
-    const grid = edgeDate ? [...spWindow.map(p => p.date), edgeDate] : spWindow.map(p => p.date);
+    const grid = edgeDate ? [...spWindow.map(p => p.date), edgeDate] : [...spWindow.map(p => p.date), ...tail];
     // 24H with extended hours off: every point is measured from the book's
     // value at the session's previous close — the scoreboard's own number
     // (`previousCloseValue`), so the live end is its DAY CHANGE % — rather

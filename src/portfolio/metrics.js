@@ -36,6 +36,21 @@ function extPriceLooksReal(extPrice, lastPrice) {
 }
 
 /**
+ * Whether the board values a holding at its extended-hours price when the switch is on: `computeMetrics`' verdict (the
+ * reasons are beside its call there), and the performance panel's for its live point (charts/perf_chart.jsx), so the
+ * chart's right edge and PORTFOLIO price a holding alike. Until 2026-12-21 the panel took any extended-hours price, and a
+ * quote the board rejected (no after-hours bar behind it) put the live point above or below PORTFOLIO by the gap.
+ * @param {string} t @param {any} h
+ */
+export function extPriceIsTrusted(t, h) {
+  return isCrypto(t)
+    ? (typeof h?.extPrice === 'number' && h.extPrice > 0)
+    : (typeof h?.extPriceTrusted === 'boolean'
+        ? h.extPriceTrusted
+        : extPriceLooksReal(h?.extPrice, h?.lastPrice));
+}
+
+/**
  * Aggregate every position in `portfolio` into `{ marketValue,
  * dayChange, unrlGL, positions: {[k]: ...}, fxMissingTickers }`.
  * The `players` array on each position has per-ticker USD-converted
@@ -115,12 +130,7 @@ export const computeMetrics = (portfolio, opts = {}) => {
       // already re-anchored crypto to the US session (lastPrice = today's
       // 16:00-ET close, extPrice = the live off-session price), so BTC
       // flows through the SAME extended-hours path as a US stock below.
-      const extVerdict = isCrypto(t)
-        ? (typeof h.extPrice === 'number' && h.extPrice > 0)
-        : (typeof h.extPriceTrusted === 'boolean'
-            ? h.extPriceTrusted
-            : extPriceLooksReal(h.extPrice, h.lastPrice));
-      const trustExt = !isCash && ext && extVerdict;
+      const trustExt = !isCash && ext && extPriceIsTrusted(t, h);
       const priceNative = trustExt ? h.extPrice : h.lastPrice;
       // `extActive` = "treat this row's day-change as a US extended-
       // hours move". US equities AND crypto: the prices Edge Function

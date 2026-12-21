@@ -71,7 +71,7 @@ vi.mock('../prices/overnight_intraday.js', async () => {
   return { ...actual, fetchOvernightSeries: vi.fn(() => Promise.resolve(null)) };
 });
 
-import { PerfChart, PerfPanel, spSymbolFor, perfVariantKey, perfFetchParams, liveEdgeDate, LIVE_EDGE_MAX_MS } from './perf_chart.jsx';
+import { PerfChart, PerfPanel, spSymbolFor, perfVariantKey, perfFetchParams, liveEdgeDate, LIVE_EDGE_MAX_MS, bookTailDates } from './perf_chart.jsx';
 import { crosshairFormatFor } from './ticker_chart_helpers.js';
 import { applyVariantFilter } from './ytd.js';
 import { YtdStore } from '../prices/chart_store.js';
@@ -178,6 +178,38 @@ describe('liveEdgeDate — the 24H book reaches the current minute while the ben
     expect(liveEdgeDate('1M', '2026-09-28T04:00', at('04:47:20'))).toBe(null);
     expect(liveEdgeDate('1D', undefined, at('04:47:20'))).toBe(null);
     expect(liveEdgeDate('1D', 'not a date', at('04:47:20'))).toBe(null);
+  });
+});
+
+describe('bookTailDates — with extended hours on, the book goes on past the benchmark once it stops', () => {
+  // Davies (2026-12-21): "之前周末打开extended hours会显示最后一个点跳高". At a weekend the futures stop at Friday's 16:55 ET
+  // bar and the book's live point sat there, so its after-hours trade and a strategy's NAV over the weekend were one step.
+  // The perf matrix's weekend case with extended hours on (perf-matrix-quotes.mjs `WEEKEND_EXT`) draws it in the bundle.
+  const sat = Date.parse('2026-09-19T16:30:20Z');
+  const bars = {
+    ACME: [{ date: '2026-09-18T19:55' }, { date: '2026-09-18T20:30' }, { date: '2026-09-18T21:30' }, { date: '2026-09-18T23:55' }],
+    'a private slot': [{ date: '2026-09-18T20:55' }, { date: '2026-09-18T21:30' }, { date: '2026-09-19T08:00' }, { date: '2026-09-19T16:25' },
+      { date: '2026-09-19T16:30' }],
+    'ES=F': [{ date: '2026-09-19T10:00' }],   // not a holding: never a point of the book's
+    CNFUND: [{ date: '2026-09-19' }],         // a daily bar is no minute
+  };
+  const tickers = ['ACME', 'CNFUND', 'a private slot'];
+  it("adds the holdings' bars after the futures' last print, once each, and the current minute last", () => {
+    expect(bookTailDates('1D', true, '2026-09-18T20:55', sat, bars, tickers)).toEqual([
+      '2026-09-18T21:30', '2026-09-18T23:55', '2026-09-19T08:00', '2026-09-19T16:25', '2026-09-19T16:30']);
+    expect(bookTailDates('1W', true, '2026-09-18T20:55', sat, bars, tickers)).toEqual([
+      '2026-09-18T21:30', '2026-09-18T23:55', '2026-09-19T08:00', '2026-09-19T16:25', '2026-09-19T16:30']);
+  });
+  it('the current minute alone when the book printed nothing since', () => {
+    expect(bookTailDates('1D', true, '2026-09-18T20:55', sat, {}, tickers)).toEqual(['2026-09-19T16:30']);
+  });
+  it('nothing while the benchmark trades (liveEdgeDate adds the minute), with extended hours off, or on another window', () => {
+    expect(bookTailDates('1D', true, '2026-09-19T16:10', sat, bars, tickers)).toEqual([]);   // 20 min: still trading
+    expect(bookTailDates('1W', true, '2026-09-19T15:55', sat, bars, tickers)).toEqual([]);   // 35 min on 1W
+    expect(bookTailDates('1D', true, '2026-09-19T16:09', sat, bars, tickers)).toEqual(['2026-09-19T16:25', '2026-09-19T16:30']);
+    expect(bookTailDates('1D', false, '2026-09-18T20:55', sat, bars, tickers)).toEqual([]);
+    expect(bookTailDates('1M', true, '2026-09-18T20:55', sat, bars, tickers)).toEqual([]);
+    expect(bookTailDates('1D', true, /** @type {any} */ (undefined), sat, bars, tickers)).toEqual([]);
   });
 });
 
