@@ -771,7 +771,17 @@ export function ledgerFor(h, yearStart) {
  *   useExt: boolean,
  *   fxToUSD: (currency: string | undefined, marketData: any) => number,
  *   prevCloseBasis?: boolean,
+ *   shutAfter?: string | null,
+ *   movesWhenShut?: (ticker: string) => boolean,
  * }} opts
+ *   `shutAfter`: with extended hours off, the benchmark's last print once the
+ *   panel's book goes on past it (perf_chart.jsx `bookTailDates`). At a point
+ *   after it the markets are shut, so a holding is valued as at the live
+ *   point, at its regular close, unless it trades round the clock with
+ *   extended hours off too (`movesWhenShut`: a board strategy's NAV), which
+ *   takes its bars. Without it a recorded after-hours print, or crypto's
+ *   weekend bars, would move the line between the close and the live point
+ *   and fall back at it.
  * @returns {{ value: number, basis: number, later: number }}
  *   `later`: the money of the timed events (`ledgerMoment` from an `at`: a
  *   board strategy's deposits, a withdrawal negative) the book had not yet
@@ -786,9 +796,10 @@ export function computeAt(opts) {
   const {
     date, portfolio, tickerSeries, marketData,
     yearStart, yearStartDate, todayMs, liveAnchorDate, useExt, fxToUSD,
-    prevCloseBasis = false,
+    prevCloseBasis = false, shutAfter = null, movesWhenShut,
   } = opts;
   const useLive = date === liveAnchorDate;
+  const shut = !useLive && typeof shutAfter === 'string' && date > shutAfter;
   // Lot dates are always YYYY-MM-DD (no intraday precision). The chart's
   // `date` and `yearStartDate` strings can be either YYYY-MM-DD (daily
   // ranges) or YYYY-MM-DDTHH:MM (1D intraday). Comparing "2026-04-28"
@@ -831,7 +842,9 @@ export function computeAt(opts) {
     const janPrice = ts ? ts.janPrice : null;
     const lastPrice = h.lastPrice;
     const md = marketData?.[ticker];
-    const livePrice = useLive
+    // At the live point, or past the close with extended hours off for a holding that does not move then (`shutAfter`).
+    const atLive = useLive || (shut && !movesWhenShut?.(ticker));
+    const livePrice = atLive
       ? ((useExt && md?.extPrice != null && md.extPrice > 0) ? md.extPrice
          : (md?.lastPrice ?? lastPrice))
       : null;
@@ -843,7 +856,7 @@ export function computeAt(opts) {
 
       // Current price at date — prefer live for the latest chart point.
       // Computed first so the prevCloseBasis flat-fallback can reuse it.
-      let priceAtD = (useLive && livePrice != null && livePrice > 0)
+      let priceAtD = (atLive && livePrice != null && livePrice > 0)
         ? livePrice
         : (ts ? closeOn(tickerSeries, ticker, date) : null);
       if (priceAtD == null) {

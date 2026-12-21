@@ -888,7 +888,7 @@ async function run() {
   console.log(`\n${failures === 0 ? 'ALL GREEN' : failures + ' FAILURES'} across ${results.length} cases at ${CLOCK.toISOString()}`
     + ` and ${sessions.cases} 24H cases at their own four instants`
     + (privateCases ? ` and ${weekend.cases} cases of a strategy's weekend deposit` : '')
-    + (privateCases ? ` and ${weekendExt.cases} of a weekend with extended hours on` : ''));
+    + (privateCases ? ` and ${weekendExt.cases} of a weekend after the benchmark's last print` : ''));
   process.exit(failures === 0 ? 0 : 1);
 }
 

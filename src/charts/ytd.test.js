@@ -584,6 +584,37 @@ describe('computeAt — live endpoint uses marketData lastPrice', () => {
   });
 });
 
+describe('computeAt — shutAfter: past the close with extended hours off, only what moves then moves', () => {
+  // Davies (2026-12-21): 1W with extended hours off at a weekend put a board strategy's weekend NAV into its last step. The
+  // panel now goes on past the cash index's last print on the strategies' bars (perf_chart.jsx `bookTailDates`); at those
+  // points a stock is at its close, as at the live point, though a recorded after-hours print sits in its bars.
+  const tickerSeries = buildTickerSeries({
+    ACME: [{ date: '2026-09-18T19:55', close: 224 }, { date: '2026-09-18T23:55', close: 232 }],
+    'a private slot': [{ date: '2026-09-18T16:00', close: 1 }, { date: '2026-09-19T08:00', close: 1.1 }],
+  }, '2026-09-18T13:30', '1W', {}, false, true);
+  const portfolio = {
+    holdings: {
+      ACME: { shares: 10, cost: 150, lastPrice: 224, currency: 'USD', lots: [{ date: '2026-01-02', shares: 10, cost: 150 }] },
+      'a private slot': { shares: 300, cost: 1, lastPrice: 1.2, currency: 'USD', lots: [{ date: '2026-09-01', shares: 300, cost: 1 }] },
+    },
+  };
+  const opts = {
+    ...baseOpts, yearStart: '2026-09-18T13:30', yearStartDate: '2026-09-18T13:30', liveAnchorDate: '2026-09-19T16:30',
+    todayMs: Date.parse('2026-09-19T16:30:00Z'), portfolio, tickerSeries,
+    marketData: { ACME: { lastPrice: 224 }, 'a private slot': { lastPrice: 1.2 } },
+  };
+  const movesWhenShut = (/** @type {string} */ t) => t === 'a private slot';
+  it('values the stock at its close and the strategy at its bar', () => {
+    const r = computeAt({ ...opts, date: '2026-09-19T08:00', shutAfter: '2026-09-18T19:55', movesWhenShut });
+    expect(r.value).toBeCloseTo(2240 + 330, 6);
+  });
+  it('the bars alone without it (the after-hours print 232), and at or before the print', () => {
+    expect(computeAt({ ...opts, date: '2026-09-19T08:00' }).value).toBeCloseTo(2320 + 330, 6);
+    expect(computeAt({ ...opts, date: '2026-09-18T19:55', shutAfter: '2026-09-18T19:55', movesWhenShut }).value)
+      .toBeCloseTo(2240 + 300, 6);
+  });
+});
+
 describe('computeAt — 1D intraday date comparison (Codex #43 regression)', () => {
   it("treats a lot bought today as in-anchor (basis = cost) even when the chart's date is a YYYY-MM-DDTHH:MM intraday string", () => {
     // Ticker series uses intraday timestamps. anchorDate / yearStartDate

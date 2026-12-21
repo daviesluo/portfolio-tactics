@@ -39,6 +39,7 @@ import {
 } from './investment_view.js';
 import { reportError } from '../app/ops_error.js';
 import { previousCloseValue, quoteDayMove, extPriceIsTrusted } from '../portfolio/metrics.js';
+import { isStrategyHolding } from '../prices/ticker_class.js';
 import { fmtDayMonth, fmtMonth } from '../app/formatters.js';
 import {
   mergeOvernightSeries,
@@ -113,24 +114,29 @@ export function liveEdgeDate(rangeKey, lastBarDate, nowMs) {
 
 // The book's points past the benchmark's last print once the benchmark has stopped, with extended hours on: every bar of
 // the book's holdings after that print (their after-hours trade, a board strategy's NAV, a recorded sample) and the current
-// minute, the live point; [] when there are none to add. Davies (2026-12-21): "之前周末打开extended hours会显示最后一个点跳高".
+// minute, the live point; [] when there are none to add. Davies ([•]-[•]-[•]): "之前周末打开extended hours会显示最后一个点跳高".
 // `liveEdgeDate` gives the book the current minute only while the benchmark trades; after it stops, its last bar was the
-// right edge, valued live. At a weekend that is Friday's 16:55 ET futures bar, and everything the book did after it (the
-// after-hours trade to 20:00 ET, the strategies' NAV all weekend) was drawn as one step between the futures' last two
-// bars, in the panel's index spacing a cliff. Extended hours off keeps it: its window is the latest regular session, its
-// stocks priced at their close, and its end is DAY CHANGE. The benchmark's line still ends at its own last print.
+// right edge, valued live. At a weekend that is Friday's [•]:[•] ET futures bar, and everything the book did after it (the
+// after-hours trade to [•]:[•] ET, the strategies' NAV all weekend) was drawn as one step between the futures' last two
+// bars, in the panel's index spacing a cliff. The benchmark's line still ends at its own last print.
+//
+// 1W with extended hours off too, on the board strategies' bars alone (Davies, [•]-[•]-[•]: "一起改"): its window is the cash
+// index's, so at a weekend its last print is Friday's last session bar and a strategy's NAV over the weekend (they trade
+// round the clock) was the same one step. Its stocks and crypto are at their regular close past that print, as at the live
+// point (computeAt `shutAfter`), so only the strategies move; with none held, or none printed since, the last bar stays the
+// right edge. 24H with extended hours off keeps it: its window is the latest regular session and its end is DAY CHANGE.
 /**
  * @param {string} rangeKey
  * @param {boolean} extendedHours
  * @param {string} lastBarDate  the benchmark's last print, `YYYY-MM-DDTHH:MM` UTC
  * @param {number} nowMs
  * @param {Record<string, {date: string}[]> | null | undefined} bars  the holdings' bars as the panel values them
- * @param {string[]} tickers  the holdings whose bars count
+ * @param {string[]} tickers  the holdings whose bars count (with extended hours off, only the board strategies among them)
  * @returns {string[]}  ascending minutes, the last the current one
  */
 export function bookTailDates(rangeKey, extendedHours, lastBarDate, nowMs, bars, tickers) {
   const maxGap = LIVE_EDGE_MAX_MS[/** @type {'1D' | '1W'} */ (rangeKey)];
-  if (!extendedHours || !maxGap || typeof lastBarDate !== 'string' || !Number.isFinite(nowMs)) return [];
+  if (!maxGap || (!extendedHours && rangeKey !== '1W') || typeof lastBarDate !== 'string' || !Number.isFinite(nowMs)) return [];
   const last = parseChartDateUTC(lastBarDate).getTime();
   if (!Number.isFinite(last)) return [];
   const nowMin = Math.floor(nowMs / 60000) * 60000;
@@ -139,12 +145,13 @@ export function bookTailDates(rangeKey, extendedHours, lastBarDate, nowMs, bars,
   const from = new Date(last).toISOString().slice(0, 16);
   /** @type {Set<string>} */
   const out = new Set();
-  for (const t of tickers) {
+  for (const t of extendedHours ? tickers : tickers.filter(isStrategyHolding)) {
     for (const b of bars?.[t] || []) {
       const d = b?.date;
       if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(d) && d > from && d < nowKey) out.add(d);
     }
   }
+  if (!extendedHours && out.size === 0) return [];
   return [...[...out].sort(), nowKey];
 }
 
@@ -1153,13 +1160,15 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
     // is then valued like every other point, from the bars.
     const lastSpDate = spWindow[spWindow.length - 1].date;
     const edgeDate = liveEdgeDate(rangeKey, lastSpDate, Date.now());
-    // With extended hours on and the benchmark stopped (a weekend, the futures' daily halt), the book goes on past its
-    // last print on its own bars to the current minute (`bookTailDates`), the last of them the live point.
+    // With the benchmark stopped (a weekend, the futures' daily halt, the cash index after its close on 1W), the book goes
+    // on past its last print on its own bars to the current minute (`bookTailDates`), the last of them the live point;
+    // with extended hours off on the strategies' bars alone, every other holding at its close past the print (`shutAfter`).
     const tail = edgeDate ? [] : bookTailDates(rangeKey, extendedHours, lastSpDate, Date.now(), histWithRecorded, tickers);
     const liveAnchorDate = edgeDate ?? (tail.length > 0 ? tail[tail.length - 1] : lastSpDate);
     const ytdOpts = {
       portfolio, tickerSeries, marketData: tickerMarketData,
       yearStart: anchorDate, yearStartDate, todayMs, liveAnchorDate, useExt, fxToUSD,
+      shutAfter: !extendedHours && tail.length > 0 ? lastSpDate : null, movesWhenShut: isStrategyHolding,
       // No forced previous-close basis, on any range.
       //
       // It existed to make 1D match the scoreboard's DAY CHANGE, and that

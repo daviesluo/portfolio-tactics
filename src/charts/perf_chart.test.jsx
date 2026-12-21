@@ -181,7 +181,7 @@ describe('liveEdgeDate — the 24H book reaches the current minute while the ben
   });
 });
 
-describe('bookTailDates — with extended hours on, the book goes on past the benchmark once it stops', () => {
+describe('bookTailDates — the book goes on past the benchmark once it stops', () => {
   // Davies (2026-12-21): "之前周末打开extended hours会显示最后一个点跳高". At a weekend the futures stop at Friday's 16:55 ET
   // bar and the book's live point sat there, so its after-hours trade and a strategy's NAV over the weekend were one step.
   // The perf matrix's weekend case with extended hours on (perf-matrix-quotes.mjs `WEEKEND_EXT`) draws it in the bundle.
@@ -210,6 +210,17 @@ describe('bookTailDates — with extended hours on, the book goes on past the be
     expect(bookTailDates('1D', false, '2026-09-18T20:55', sat, bars, tickers)).toEqual([]);
     expect(bookTailDates('1M', true, '2026-09-18T20:55', sat, bars, tickers)).toEqual([]);
     expect(bookTailDates('1D', true, /** @type {any} */ (undefined), sat, bars, tickers)).toEqual([]);
+  });
+  // Davies (2026-12-21, "一起改"): 1W with extended hours off is on the cash index, whose last print at a weekend is Friday's
+  // last session bar; a board strategy's weekend NAV was its last step. perf-matrix-quotes.mjs `WEEKEND_EXT` (ext off) draws it.
+  it("1W with extended hours off: the board strategies' bars alone after the cash index's last print, then the minute", () => {
+    expect(bookTailDates('1W', false, '2026-09-18T19:55', sat, bars, tickers)).toEqual([
+      '2026-09-18T20:55', '2026-09-18T21:30', '2026-09-19T08:00', '2026-09-19T16:25', '2026-09-19T16:30']);
+  });
+  it('with extended hours off: nothing with no strategy bar since, nothing on 24H (its window is the session)', () => {
+    expect(bookTailDates('1W', false, '2026-09-18T19:55', sat, { ACME: bars.ACME }, tickers)).toEqual([]);
+    expect(bookTailDates('1W', false, '2026-09-19T16:30', sat, bars, tickers)).toEqual([]);
+    expect(bookTailDates('1D', false, '2026-09-18T19:55', sat, bars, tickers)).toEqual([]);
   });
 });
 
