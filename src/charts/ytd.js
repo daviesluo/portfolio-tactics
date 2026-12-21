@@ -589,6 +589,79 @@ export function closeOn(tickerSeries, ticker, date) {
 }
 
 /**
+ * True when a ledger event happened strictly after a chart point.
+ *
+ * Lot and sell dates are plain `YYYY-MM-DD` and count for that whole
+ * day; chart dates on an intraday range carry `THH:MM`. Comparing the
+ * raw strings would read "2026-04-28" as BEFORE "2026-04-28T13:30" (10
+ * chars sort under 16), so a lot bought today would count as not yet
+ * owned on today's intraday points. Compare day-to-day, and only compare
+ * minutes when BOTH sides carry them.
+ *
+ * `computeAt` (the value line) and `depositAt` (Deposited) decide with
+ * this one function whether an event is in the book at a point, so the two
+ * lines step at the same point (QUOTES-IN-HISTORY, 2026-12-21; it lived in
+ * deposit_series.js, which re-exports it).
+ *
+ * @param {unknown} eventDate
+ * @param {unknown} chartDate
+ */
+export function ledgerEventIsAfter(eventDate, chartDate) {
+  const event = String(eventDate || '');
+  const chart = String(chartDate || '');
+  const eventDay = event.slice(0, 10);
+  const chartDay = chart.slice(0, 10);
+  if (!eventDay || !chartDay) return true;
+  if (eventDay !== chartDay) return eventDay > chartDay;
+  if (event.length >= 16 && chart.length >= 16) return event.slice(0, 16) > chart.slice(0, 16);
+  return false;
+}
+
+/** `YYYY-MM-DDTHH:MM`, a UTC minute, as intraday chart dates are written. */
+const MINUTE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+/**
+ * When a lot or a sale happened, as precisely as the ledger knows it: its
+ * `at` (a UTC minute) when it has one, else its `date` (a whole day).
+ *
+ * A board strategy's lots and sales are its deposits and withdrawals
+ * (portfolio/board_strategies.js), and the server knows each one's
+ * five-minute slot (`at`, _shared/board_strategies.ts). Read by its day
+ * alone, a deposit into Quotes C at 15:30 was in the book from the day's
+ * first point (QUOTES-IN-HISTORY, Davies 2026-12-21: "四个后卫quotes的价格变动
+ * 和deposit等也加入vs sp500和investment两个历史变动图中，确保全面与准确"): on 24H,
+ * 1W, 1M and 3M the Value and Deposited lines stepped up to a day early
+ * and the vs-S&P line priced the new units before they were bought. A
+ * lot's `date` stays its day for every other reader (`cleanLots` keeps
+ * only `YYYY-MM-DD`), so the minute rides beside it.
+ * @param {{ date?: unknown, at?: unknown } | null | undefined} e
+ * @returns {string}
+ */
+export function ledgerMoment(e) {
+  return typeof e?.at === 'string' && MINUTE_RE.test(e.at) ? e.at : String(e?.date || '');
+}
+
+/**
+ * The instant the book is read at for a chart point: the point's own
+ * date, except at the live point, which is valued at live prices and so
+ * is the book NOW (`nowMs`'s minute). Read at its bar's date, a deposit
+ * made after the benchmark's last bar on a later day (a strategy's money
+ * moves overnight and at weekends) was missing from the right edge of
+ * 24H with extended hours off, 1M, 3M and YTD while the scoreboard's
+ * PORTFOLIO held it (QUOTES-IN-HISTORY).
+ * @param {string} date  the chart point's date
+ * @param {boolean} live  whether it is the live point
+ * @param {number} nowMs
+ * @returns {string}
+ */
+export function bookAsOf(date, live, nowMs) {
+  if (!live || !Number.isFinite(nowMs)) return date;
+  const now = new Date(nowMs).toISOString().slice(0, 16);
+  // Never earlier than the point itself (a clock behind its own bars reads the point as before).
+  return ledgerEventIsAfter(now, date) ? now : date;
+}
+
+/**
  * The holdings the performance panel measures, on both tabs: every one on
  * the board, and every one sold out of it whose ledger survives. Null when
  * the book has no positions at all (unit fixtures), meaning every holding.
@@ -699,7 +772,15 @@ export function ledgerFor(h, yearStart) {
  *   fxToUSD: (currency: string | undefined, marketData: any) => number,
  *   prevCloseBasis?: boolean,
  * }} opts
- * @returns {{ value: number, basis: number }}
+ * @returns {{ value: number, basis: number, later: number }}
+ *   `later`: the money of the timed events (`ledgerMoment` from an `at`: a
+ *   board strategy's deposits, a withdrawal negative) the book had not yet
+ *   seen at this point, in dollars at the FX the value takes. 24H with
+ *   extended hours off measures every point from the scoreboard's
+ *   previous-close value, which holds a strategy's deposits made since
+ *   (its `prevClose` is its money at its day's start plus them, a unit);
+ *   the panel takes `later` out of that basis at a point before them, so a
+ *   deposit there is no loss before it and no gain after it.
  */
 export function computeAt(opts) {
   const {
@@ -715,9 +796,13 @@ export function computeAt(opts) {
   // is lexicographically < the 16-char one because '' < 'T'), which would
   // misclassify a lot bought today as pre-anchor in the 1D range. Slice
   // the chart-side dates to YYYY-MM-DD before comparing with lot dates.
-  const dateDay = (date || '').slice(0, 10);
   const anchorDay = (yearStartDate || '').slice(0, 10);
-  let value = 0, basis = 0;
+  // What is held is read at the point's date, or at the live point now
+  // (`bookAsOf`); each lot and sale from its moment (`ledgerMoment`), by the
+  // one rule Deposited takes too (`ledgerEventIsAfter`).
+  const asOf = bookAsOf(date, useLive, todayMs);
+  const notYet = (/** @type {any} */ e) => ledgerEventIsAfter(ledgerMoment(e), asOf);
+  let value = 0, basis = 0, later = 0;
 
   // Match the scoreboard's scope. computeMetrics iterates
   // positions → tickers → holdings[t], so only holdings actually placed
@@ -792,7 +877,10 @@ export function computeAt(opts) {
     };
 
     for (const lot of lots) {
-      if (lot.date > dateDay) continue; // not yet held
+      if (notYet(lot)) { // not yet held
+        if (ledgerMoment(lot) !== lot.date) later += lot.shares * lot.cost * fx;
+        continue;
+      }
       const priceAtD = priceOn(lot.date, lot.cost);
 
       // Basis price for this lot.
@@ -848,7 +936,10 @@ export function computeAt(opts) {
     //     cost of [•] — which is what `netPosition` says too.
     const refLot = lots.length > 0 ? lots[0] : null;
     for (const sell of sells) {
-      if (sell.date > dateDay) continue;              // not yet sold
+      if (notYet(sell)) {                             // not yet sold
+        if (ledgerMoment(sell) !== sell.date) later -= sell.shares * sell.price * fx;
+        continue;
+      }
       const priceAtD = priceOn(sell.date, refLot ? refLot.cost : sell.price);
       const anchorPrice = (janPrice != null && janPrice > 0) ? janPrice : priceAtD;
       value -= sell.shares * priceAtD * fx;
@@ -881,7 +972,7 @@ export function computeAt(opts) {
   }
   value += cashUSD;
   basis += cashUSD;
-  return { value, basis };
+  return { value, basis, later };
 }
 
 /**

@@ -25,7 +25,10 @@
 //      accounting artefact rather than profit.
 
 import { detectCurrency } from '../portfolio/fx.js';
-import { bookScope } from './ytd.js';
+import { bookScope, bookAsOf, ledgerEventIsAfter, ledgerMoment } from './ytd.js';
+
+// One rule for "is this event in the book at this point", shared with `computeAt` (see ytd.js).
+export { ledgerEventIsAfter };
 
 /**
  * The frozen native→USD rate for a currency.
@@ -92,30 +95,6 @@ export function freezeDepositFxRates(portfolio, fxToUSD, marketData) {
     next[cur] = live;
   }
   return next;
-}
-
-/**
- * True when a ledger event happened strictly after a chart point.
- *
- * Lot and sell dates are plain `YYYY-MM-DD` and count for that whole
- * day; chart dates on an intraday range carry `THH:MM`. Comparing the
- * raw strings would read "2026-04-28" as BEFORE "2026-04-28T13:30" (10
- * chars sort under 16), so a lot bought today would count as not yet
- * owned on today's intraday points. Compare day-to-day, and only compare
- * minutes when BOTH sides carry them.
- *
- * @param {unknown} eventDate
- * @param {unknown} chartDate
- */
-export function ledgerEventIsAfter(eventDate, chartDate) {
-  const event = String(eventDate || '');
-  const chart = String(chartDate || '');
-  const eventDay = event.slice(0, 10);
-  const chartDay = chart.slice(0, 10);
-  if (!eventDay || !chartDay) return true;
-  if (eventDay !== chartDay) return eventDay > chartDay;
-  if (event.length >= 16 && chart.length >= 16) return event.slice(0, 16) > chart.slice(0, 16);
-  return false;
 }
 
 /**
@@ -255,15 +234,24 @@ export function depositLedgerFor(h, t212Fills = null) {
 /**
  * Net money paid in as of `date`, in USD.
  *
+ * Each event counts from its moment (`ledgerMoment`: a board strategy's
+ * deposit from its five-minute slot, anything else from its day), by the
+ * rule `computeAt` takes (`ledgerEventIsAfter`), and at the live point
+ * (`liveDate`) everything paid in up to now (`bookAsOf`), as the value line
+ * holds it there: the two lines step at the same point.
+ *
  * @param {{
  *   portfolio: any,
  *   date: string,
  *   fxRates?: Record<string, number> | null,
  *   t212Orders?: Array<any> | null,
+ *   liveDate?: string | null,
+ *   nowMs?: number,
  * }} opts
  * @returns {number | null}  null when a currency has no frozen rate yet
  */
-export function depositAt({ portfolio, date, fxRates, t212Orders = null }) {
+export function depositAt({ portfolio, date, fxRates, t212Orders = null, liveDate = null, nowMs = Date.now() }) {
+  const asOf = bookAsOf(date, liveDate != null && date === liveDate, nowMs);
   // The book `computeAt` values, from the one function both take it from:
   // the board, plus every holding sold out of it whose ledger survives. A
   // sale off a closed holding is money moved, not money out, and the buy
@@ -290,11 +278,11 @@ export function depositAt({ portfolio, date, fxRates, t212Orders = null }) {
     if (fx == null) return null;
     const { lots, sells } = depositLedgerFor(h, t212FillsFor(t212Orders, ticker));
     for (const l of lots) {
-      if (ledgerEventIsAfter(l.date, date)) continue;
+      if (ledgerEventIsAfter(ledgerMoment(l), asOf)) continue;
       deposit += Number(l.shares) * Number(l.cost) * fx;
     }
     for (const s of sells) {
-      if (ledgerEventIsAfter(s.date, date)) continue;
+      if (ledgerEventIsAfter(ledgerMoment(s), asOf)) continue;
       deposit -= Number(s.shares) * Number(s.price) * fx;
     }
   }
@@ -306,14 +294,14 @@ export function depositAt({ portfolio, date, fxRates, t212Orders = null }) {
  * missing its frozen rate — a half-converted line is worse than none.
  *
  * @param {{portfolio: any, dates: string[], fxRates?: Record<string, number>|null,
- *   t212Orders?: Array<any>|null}} opts
+ *   t212Orders?: Array<any>|null, liveDate?: string|null, nowMs?: number}} opts
  * @returns {Array<{date: string, v: number}> | null}
  */
-export function depositSeries({ portfolio, dates, fxRates, t212Orders = null }) {
+export function depositSeries({ portfolio, dates, fxRates, t212Orders = null, liveDate = null, nowMs = Date.now() }) {
   /** @type {Array<{date: string, v: number}>} */
   const out = [];
   for (const date of dates) {
-    const v = depositAt({ portfolio, date, fxRates, t212Orders });
+    const v = depositAt({ portfolio, date, fxRates, t212Orders, liveDate, nowMs });
     if (v == null) return null;
     out.push({ date, v });
   }

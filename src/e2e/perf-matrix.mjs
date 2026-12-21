@@ -179,6 +179,10 @@ const PORTFOLIO_ROTATED = {
   },
 };
 
+// The board's private-module holdings' cases (QUOTES-IN-HISTORY, 2026-12-21), from a file of their own that the public mirror does
+// not carry (its board module is a stub that feeds no slot): absent, they are skipped.
+const privateCases = await import('./perf-matrix-quotes.mjs').catch(() => null);
+
 // Which book the fixture server hands out, and what it should read.
 // `day` / `dayFirst`: 24H with extended hours off, from the previous close
 // (the header's arithmetic).
@@ -187,6 +191,10 @@ const BOOKS = [
   { name: 'sold-down', portfolio: PORTFOLIO_SOLD, move: '+14.12%', day: '+6.59%', dayFirst: -6.59 },
   { name: 'rotated', portfolio: PORTFOLIO_ROTATED, move: '+16.00%', day: '+7.41%', dayFirst: -7.41 },
 ];
+// A book may also carry: `strategies`, what the `prices` function's `?action=strategies` answers; `bars(ticker, daily)`, its own
+// bars for a ticker (undefined: the shared ones); `inv`, INVESTMENT's VALUE and DEPOSITED by range and the point after which
+// Deposited steps (null: flat); `portfolioUsd`, the scoreboard's PORTFOLIO, where the value line must end.
+if (privateCases) BOOKS.push(privateCases.quotesBook({ NOW_MS, D, dayAgo, PORTFOLIO }));
 const DAY_SP = '+0.97%';
 const DAY_SP_FIRST = -2.91;
 let book = BOOKS[0];
@@ -294,6 +302,19 @@ function readPanel() {
     const a = ticks[0], b = ticks[ticks.length - 1];
     return a.v + ((y - a.y) * (b.v - a.v)) / (b.y - a.y);
   };
+  // The INVESTMENT tab's dollar axis ("$[•]", "$[•]", "$[•]"), inverted the same way, for a line's points in dollars.
+  const money = (/** @type {string} */ t) => {
+    const m = /^(-?)\$(\d+(?:\.\d+)?)([kM]?)$/.exec(t);
+    return m ? (m[1] ? -1 : 1) * Number(m[2]) * (m[3] === 'M' ? 1e6 : m[3] === 'k' ? 1e3 : 1) : null;
+  };
+  const usdTicks = [...(svg?.querySelectorAll('text') || [])]
+    .map((e) => ({ v: money(txt(e)), y: Number(e.getAttribute('y')) }))
+    .filter((t) => t.v != null);
+  const toUsd = (/** @type {number} */ y) => {
+    if (usdTicks.length < 2) return null;
+    const a = usdTicks[0], b = usdTicks[usdTicks.length - 1];
+    return /** @type {number} */ (a.v) + ((y - a.y) * (/** @type {number} */ (b.v) - /** @type {number} */ (a.v))) / (b.y - a.y);
+  };
   const paths = [...panel.querySelectorAll('svg path[d^="M"]')].map((p) => {
     const d = p.getAttribute('d') || '';
     const ys = d.replace('M', '').split('L').map((seg) => Number(seg.split(',')[1]));
@@ -303,6 +324,8 @@ function readPanel() {
       opacity: p.getAttribute('opacity'),
       points: d.split('L').length,
       pcts: ys.map((y) => { const v = toPct(y); return v == null ? null : Math.round(v * 100) / 100; }),
+      usd: ys.map((y) => { const v = toUsd(y); return v == null ? null : Math.round(v); }),
+      ys,
     };
   });
   let dayChange = null;
@@ -312,7 +335,9 @@ function readPanel() {
   const card = [...document.querySelectorAll('.mc-card')]
     .find((c) => /^(\^GSPC|ES=F)$/.test(txt(c.querySelector('.mc-card-ticker'))));
   const footer = card ? [...card.querySelectorAll('.mc-footer span')] : [];
+  const portfolio = txt(document.querySelector('.scoreboard-cell-portfolio .sb-value'));
   return {
+    portfolio,
     tabOn: panel.querySelector('.view-tab.is-on')?.textContent || '',
     range: panel.querySelector('.perf-range-btn.on')?.getAttribute('data-range') || '',
     empty: !!panel.querySelector('.sparkline-empty'),
@@ -733,9 +758,14 @@ async function run() {
         const interval = u.searchParams.get('interval') || '1d';
         const daily = /^\d+(d|wk|mo)$/.test(interval);
         const out = {};
-        for (const t of tickers) out[t] = daily ? dailyBars(t) : intradayBars(t);
+        for (const t of tickers) {
+          const own = book.bars?.(t, daily);
+          if (own !== undefined) { if (own) out[t] = own; continue; }
+          out[t] = daily ? dailyBars(t) : intradayBars(t);
+        }
         return json(out);
       }
+      if (url.includes('/prices?') && url.includes('action=strategies')) return json({ strategies: book.strategies || [] });
       if (url.includes('/prices?')) {
         const u = new URL(url);
         const tickers = (u.searchParams.get('tickers') || '').split(',').filter(Boolean);
@@ -787,14 +817,24 @@ async function run() {
         if (!(read.tabOn || '').includes(wantTab)) fail(`active tab "${read.tabOn}" (want ${wantTab})`);
         if (view === 'investment') {
           if (read.labels.join(',') !== 'VALUE,DEPOSITED') fail(`legend labels ${read.labels}`);
-          const wantValue = rangeKey === '1D' ? book.day : book.move;
+          const [wantValue, wantDep, stepAfter] = book.inv?.[rangeKey] ?? [rangeKey === '1D' ? book.day : book.move, '+0.00%', null];
           if (read.values[0] !== wantValue) fail(`value move ${read.values[0]} (want ${wantValue})`);
-          if (read.values[1] !== '+0.00%') fail(`deposit move ${read.values[1]} (want +0.00%)`);
+          if (read.values[1] !== wantDep) fail(`deposit move ${read.values[1]} (want ${wantDep})`);
           const dashed = read.paths.filter((p) => p.dash);
           if (dashed.length !== 1) fail(`expected 1 dashed deposit line, got ${dashed.length}`);
           const ys = (dashed[0]?.d || '').replace('M', '').split('L').map((s) => Number(s.split(',')[1]));
-          if (new Set(ys.map((y) => y.toFixed(1))).size !== 1) fail('deposit line is not flat');
+          // Flat, or one step, right after point `stepAfter` (a deposit is a step, never a slope or a spike).
+          const steps = ys.slice(1).map((y, i) => (Math.abs(y - ys[i]) > 0.05 ? i : -1)).filter((i) => i >= 0);
+          if (stepAfter == null ? steps.length !== 0 : steps.join(',') !== String(stepAfter)) {
+            fail(`deposit line steps after points [${steps}] (want ${stepAfter == null ? 'none: flat' : `[${stepAfter}]`})`);
+          }
           if (!read.ticks.some((t) => /^\$/.test(t || ''))) fail('no dollar axis ticks');
+          // The value line ends on the scoreboard's PORTFOLIO, read back off the dollar axis (within $5 of the tick labels).
+          if (book.portfolioUsd != null) {
+            const end = read.paths.find((p) => !p.dash)?.usd?.at(-1);
+            if (!(typeof end === 'number' && Math.abs(end - book.portfolioUsd) <= 5)) fail(`value ends at $${end} (want PORTFOLIO's $${book.portfolioUsd})`);
+            if (read.portfolio !== `$${book.portfolioUsd.toLocaleString('en-US')}`) fail(`PORTFOLIO reads ${read.portfolio} (want $${book.portfolioUsd})`);
+          }
         } else {
           if (read.labels[0] !== 'PORTFOLIO') fail(`legend labels ${read.labels}`);
           if (rangeKey === '1D') {
@@ -823,6 +863,10 @@ async function run() {
 
   const sessions = await runSessions(browser);
   failures += sessions.failures;
+  const weekend = privateCases
+    ? await privateCases.runQuotesWeekend({ browser, port: () => PORT, b64url, trackInflight, settledPanel, sessionBook, sessionBars, near, pctOf })
+    : { failures: 0, cases: 0 };
+  failures += weekend.failures;
 
   await browser.close();
   server.close();
@@ -837,7 +881,8 @@ async function run() {
     );
   }
   console.log(`\n${failures === 0 ? 'ALL GREEN' : failures + ' FAILURES'} across ${results.length} cases at ${CLOCK.toISOString()}`
-    + ` and ${sessions.cases} 24H cases at their own four instants`);
+    + ` and ${sessions.cases} 24H cases at their own four instants`
+    + (privateCases ? ` and ${weekend.cases} cases of a strategy's weekend deposit` : ''));
   process.exit(failures === 0 ? 0 : 1);
 }
 

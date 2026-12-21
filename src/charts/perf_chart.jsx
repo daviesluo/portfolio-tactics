@@ -882,7 +882,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   // is here, unconditional; only the cache LOOKUP happens down there,
   // and a lookup is not a hook.
   const seriesCacheRef = React.useRef(
-    /** @type {{deps: any[], val: {portYtd: any[], recordedFrom: number|null, dayBasis: number|null}}|null} */ (null));
+    /** @type {{deps: any[], val: {portYtd: any[], recordedFrom: number|null, dayBasis: number|null, liveAnchorDate: string, nowMs: number}}|null} */ (null));
 
   if (!portfolio) return renderShell(<div className="sparkline-empty dim mono">Loading…</div>, rangeKey, setRangeKey, extendedHours);
   // A holding of the book still valued at 1:1 (no rate yet, `fxPendingFor`): the whole series would be that book's.
@@ -1154,22 +1154,30 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
     // (`previousCloseValue`), so the live end is its DAY CHANGE % — rather
     // than from `computeAt`'s window basis. The VALUE is `computeAt`'s
     // either way: one valuation of the book.
+    //
+    // A board strategy's deposits made since that close are in the scoreboard's number (its `prevClose` is a unit's
+    // share of its money at its day's start plus them), and the value line counts each from its own five-minute slot
+    // (`ledgerMoment`), so a point before one is measured from the basis without it (`later`, computeAt's): the
+    // deposit is no loss before it and no gain after it (QUOTES-IN-HISTORY, 2026-12-21). At the live point nothing is
+    // later, and the end is DAY CHANGE as before.
     const dayBasis = sessionBasis ? previousCloseValue(portfolio, marketData) : null;
     const portYtd = grid.map(date => {
-      const { value, basis } = computeAt({ ...ytdOpts, date });
+      const { value, basis, later } = computeAt({ ...ytdOpts, date });
       const pct = basis > 0 ? ((value - basis) / basis) * 100 : 0;
-      const sincePrevClose = dayBasis != null ? ((value - dayBasis) / dayBasis) * 100 : null;
+      const pointBasis = dayBasis != null ? dayBasis - later : null;
+      // A point at which the book held nothing yet (every penny came later) reads 0 %, not a division by nought.
+      const sincePrevClose = pointBasis == null ? null : pointBasis > 0 ? ((value - pointBasis) / pointBasis) * 100 : 0;
       // `value` is the book in dollars at this point — the Investment view
       // draws exactly this, so it is by construction the same number the
       // vs-S&P view turns into a percentage. Both count a holding sold out
       // of the board until its sale (`bookScope`, ytd.js).
       return { date, pct, value, sincePrevClose };
     });
-    return { portYtd, recordedFrom, dayBasis };
+    return { portYtd, recordedFrom, dayBasis, liveAnchorDate, nowMs: todayMs };
     })() };
     seriesCacheRef.current = series;
   }
-  const { portYtd, recordedFrom, dayBasis } = series.val;
+  const { portYtd, recordedFrom, dayBasis, liveAnchorDate, nowMs: seriesNowMs } = series.val;
 
   if (portYtd.length < 2) {
     return renderShell(<div className="sparkline-empty dim mono">Insufficient data</div>, rangeKey, setRangeKey, extendedHours);
@@ -1242,6 +1250,8 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
         // cover, so a half-walked history adds dated steps without ever
         // changing the total.
         t212Orders: t212Orders?.rows || null,
+        // The live point holds everything paid in up to now, as the value line does there (`bookAsOf`).
+        liveDate: liveAnchorDate, nowMs: seriesNowMs,
       })
     : null;
   const lineA = isInv ? portYtd.map(p => ({ date: p.date, v: p.value })) : portNorm;

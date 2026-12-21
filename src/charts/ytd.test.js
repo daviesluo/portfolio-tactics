@@ -7,7 +7,7 @@ import {
   buildTickerSeries, closeOn, ledgerFor, computeAt, ytdPct, bookScope,
   fetchParamsFor, maFetchParamsFor, RANGES, RANGE_KEYS, MODAL_RANGE_KEYS, modalRangeKey,
   applyVariantFilter, windowSinceLastUsClose, windowBetweenLastTwoUsCloses,
-  filterToLastHours, filterToLast24h, fillVenueSessionGrid, resampleToSlots,
+  filterToLastHours, filterToLast24h, fillVenueSessionGrid, resampleToSlots, ledgerMoment, bookAsOf,
 } from './ytd.js';
 import { netPosition } from '../portfolio/transactions.js';
 import { isUsTradingDateStr, usMarketHoursUtc } from '../prices/market_hours.js';
@@ -382,13 +382,13 @@ describe('bookScope — the board, plus what was sold out of it with its ledger'
     };
     const at = (date, tickerSeries = ts) => computeAt({ ...baseOpts, date, portfolio, tickerSeries, yearStart: '2026-03-02',
       yearStartDate: '2026-03-02', todayMs: Date.parse('2026-04-01'), liveAnchorDate: '' });
-    expect(at('2026-03-02')).toEqual({ value: 1500, basis: 1500 });
-    expect(at('2026-03-09')).toEqual({ value: 1500, basis: 1500 });  // OLD's 100 carried to the 9th
-    expect(at('2026-04-01')).toEqual({ value: 500, basis: 300 });   // 1,500 − the 1,200 it was sold for
+    expect(at('2026-03-02')).toEqual({ value: 1500, basis: 1500, later: 0 });
+    expect(at('2026-03-09')).toEqual({ value: 1500, basis: 1500, later: 0 });  // OLD's 100 carried to the 9th
+    expect(at('2026-04-01')).toEqual({ value: 500, basis: 300, later: 0 });   // 1,500 − the 1,200 it was sold for
     expect(ytdPct(at('2026-04-01'))).toBeCloseTo(66.6667, 3);      // (500 − 300) / 300
     // With no price history for OLD at all it is left out, not priced from its rows: 500 on 500.
     const { OLD, ...noOld } = ts;
-    expect(at('2026-04-01', noOld)).toEqual({ value: 500, basis: 500 });
+    expect(at('2026-04-01', noOld)).toEqual({ value: 500, basis: 500, later: 0 });
   });
 });
 
@@ -1230,5 +1230,34 @@ describe('crypto 1D US-session windows around an early close', () => {
     const morning = pts.slice(0, 4);
     expect(windowSinceLastUsClose(morning, usMarketHoursUtc(new Date('2026-11-27T17:56:00Z')), isUsTradingDateStr)?.[0]?.date)
       .toBe('2026-11-25T21:00');
+  });
+});
+
+// A lot or sale that carries the minute it was booked (`at`) is in the book from that minute; the live point is the book now.
+// Made-up figures (QUOTES-IN-HISTORY, 2026-12-21).
+describe('ledgerMoment and bookAsOf — when an event is in the book, and when the live point reads it', () => {
+  it('takes a well-formed minute over the day, and the day otherwise', () => {
+    expect(ledgerMoment({ date: '2026-12-17', at: '2026-12-17T15:30' })).toBe('2026-12-17T15:30');
+    expect(ledgerMoment({ date: '2026-12-17', at: '2026-12-17 15:30' })).toBe('2026-12-17');
+    expect(ledgerMoment({ date: '2026-12-17' })).toBe('2026-12-17');
+  });
+  it('reads the live point at now, never earlier than the point itself', () => {
+    const now = Date.parse('2026-12-19T16:30:00Z');
+    expect(bookAsOf('2026-12-18T19:55', true, now)).toBe('2026-12-19T16:30');
+    expect(bookAsOf('2026-12-18', true, now)).toBe('2026-12-19T16:30');
+    expect(bookAsOf('2026-12-18T19:55', false, now)).toBe('2026-12-18T19:55');
+    expect(bookAsOf('2026-12-20T10:00', true, now)).toBe('2026-12-20T10:00');
+  });
+  it('computeAt: a timed lot is held from its minute, its money `later` before it; a lot by its day all that day', () => {
+    const ts = buildTickerSeries({ X: [{ date: '2026-12-17T14:00', close: 10 }, { date: '2026-12-17T17:00', close: 10 }] }, '2026-12-17', '1W', {}, false, true);
+    const holding = (/** @type {any} */ lot) => ({ holdings: { X: { shares: 15, lastPrice: 10, lots: [{ date: '2026-01-02', shares: 10, cost: 8 }, lot] } } });
+    const opts = { tickerSeries: ts, yearStart: '2026-12-17', yearStartDate: '2026-12-17T14:00', todayMs: Date.parse('2026-12-17T23:00:00Z'),
+      liveAnchorDate: '2026-12-17T17:00', useExt: false, fxToUSD: () => 1 };
+    const timed = holding({ date: '2026-12-17', at: '2026-12-17T15:30', shares: 5, cost: 10 });
+    expect(computeAt({ ...opts, portfolio: timed, date: '2026-12-17T14:00' })).toEqual({ value: 100, basis: 100, later: 50 });
+    expect(computeAt({ ...opts, portfolio: timed, date: '2026-12-17T17:00' })).toEqual({ value: 150, basis: 150, later: 0 });
+    // By its day alone (no `at`): in the book at 14:00 already, as before; nothing `later`.
+    const daily = holding({ date: '2026-12-17', shares: 5, cost: 10 });
+    expect(computeAt({ ...opts, portfolio: daily, date: '2026-12-17T14:00' })).toEqual({ value: 150, basis: 150, later: 0 });
   });
 });
