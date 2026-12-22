@@ -20,7 +20,7 @@ import { POSITION_COORDS } from '../portfolio/positions.js';
 import { INITIAL_PORTFOLIO } from '../portfolio/data.js';
 import { consumeUrlPassword, decodeAppToken, getAppToken, authenticate, authOfRole, onSignOut, signOut } from './auth.js';
 import { loadPortfolioRemote, savePortfolioRemote, portfolioUserFingerprint, knownPortfolioVersion, PORTFOLIO_BROADCAST_CHANNEL, TAB_ID } from '../portfolio/portfolio_remote.js';
-import { createPortfolioSaver, draftAfterSave, pendingDraftAction } from '../portfolio/portfolio_saver.js';
+import { createPortfolioSaver, draftAfterSave, heldDraft, pendingDraftAction } from '../portfolio/portfolio_saver.js';
 import { shownPricesOf, withShownPrices, withoutPriced } from '../portfolio/shown_prices.js';
 import { prefetchAllChartData } from '../prices/prefetch.js';
 import { hydrateAllChartStores } from '../prices/chart_store.js';
@@ -722,9 +722,9 @@ function Board({ isReadOnly, agents = false }) {
       // DemoBanner only makes sense when there was nothing better to
       // show in the first place. Bail out BEFORE opening the save gate
       // in that case: this failed load never touched portfolio_remote's
-      // `lastKnownVersion`, so a save from here would skip the If-Match
-      // check and could silently clobber newer data written by another
-      // device (Codex #201 P1) — the cached portfolio stays read-only
+      // `lastKnownVersion`, so a save from here could only be refused
+      // (it would say "nothing is stored yet") — the cached portfolio
+      // stays read-only
       // until a real load actually succeeds.
       if (p && p._isDemo && hadCachedPortfolioRef.current) return;
       hasRealLoadRef.current = true;
@@ -846,9 +846,10 @@ function Board({ isReadOnly, agents = false }) {
             // path will pick up the draft.
           } else if (action === 'conflict') {
             // Another tab or device has saved since the draft was made: its save would have met a 412. End where that
-            // would have left the tab (the saver's onConflict above): the draft on the board, its fingerprint marked so
-            // nothing is sent, and the conflict bar's choice, Reload (the server's board) or Keep editing (the next
-            // edit's save replaces the server's board).
+            // would have left the tab (the saver's onConflict above): the draft on the board, the saver held so nothing is
+            // sent (the load has read the newer version, which a save would now go out against), and the conflict bar's
+            // choice, Reload (the server's board) or Keep editing (this tab's next save replaces the server's board).
+            saverRef.current?.hold();
             lastSavedFingerprintRef.current = portfolioUserFingerprint(pending.portfolio);
             setPortfolio(pending.portfolio);
             setSaveConflict(true);
@@ -868,15 +869,23 @@ function Board({ isReadOnly, agents = false }) {
     // can't accidentally replay each other's drafts. `baseVersion`
     // is the version its save will go out against, so a reload
     // replays it only onto that one (review F20).
+    // Under an unanswered conflict the board may still change (an edit, the
+    // exchange rates): kept in the draft, on the refused edit's version
+    // (`heldDraft`), and sent only once the user has chosen Keep editing,
+    // which runs this effect again.
+    const held = !!saverRef.current?.isHeld();
     try {
-      sessionStorage.setItem(PENDING_SAVE_KEY, JSON.stringify({ fp, portfolio, baseVersion: knownPortfolioVersion(), ts: Date.now() }));
+      const refused = held ? JSON.parse(sessionStorage.getItem(PENDING_SAVE_KEY) || 'null') : null;
+      sessionStorage.setItem(PENDING_SAVE_KEY, JSON.stringify(held ? heldDraft(refused, fp, portfolio)
+        : { fp, portfolio, baseVersion: knownPortfolioVersion(), ts: Date.now() }));
     } catch { /* swallow — best-effort */ }
+    if (held) return;
     // The marker moves when the server answers, not here: a failed save used to be marked saved first and then dropped
     // without a word. A conflict keeps the draft mirror; the banner decides (Reload, or Keep editing and the next edit's
     // save goes out against the version the 412 reply re-cached).
     const id = setTimeout(() => { saverRef.current?.request(fp, portfolio); }, 600);
     return () => clearTimeout(id);
-  }, [portfolio, isReadOnly]);
+  }, [portfolio, isReadOnly, saveConflict]);
 
   // Cross-tab sync: when any other tab on this origin successfully
   // persists a new portfolio (via savePortfolioRemote's broadcast),
@@ -902,6 +911,9 @@ function Board({ isReadOnly, agents = false }) {
       // by the one-behind server copy. Other tabs (different TAB_ID)
       // still reload to stay in sync.
       if (e?.data?.sender === TAB_ID) return;
+      // An edit of this tab's waits under the CONFLICT bar for the user's choice: it is not taken off the board under them.
+      // Reload brings the newest copy; Keep editing's next save meets a 412 again, and the bar asks again.
+      if (saverRef.current?.isHeld()) return;
       loadPortfolioRemote().then((p) => {
         if (cancelled || !p) return;
         // A load that failed answers with the demo book (loadPortfolioRemote's fallback). It must never replace the
@@ -1677,7 +1689,8 @@ function Board({ isReadOnly, agents = false }) {
   // seeded INITIAL_PORTFOLIO (no row in Supabase yet, or the load
   // failed). Two paths out:
   //   Reset to empty: replace each position's tickers with [] (GK
-  //     keeps CASH), holdings → just CASH. Saves immediately.
+  //     keeps CASH), holdings → just CASH. Sends nothing by itself: the next
+  //     edit's save carries it.
   //   Keep these: clears the _isDemo flag, save effect resumes; the
   //     demo positions become the user's portfolio on the next edit.
   // Both clear `_isDemo`, which unblocks the save effect.
@@ -1737,13 +1750,13 @@ function Board({ isReadOnly, agents = false }) {
       {saveConflict && !isReadOnly && (
         <div className="demo-banner">
           <span className="demo-banner-msg mono">
-            CONFLICT — another tab or device saved newer changes. Reload to see them (your current in-tab edits will be discarded).
+            CONFLICT — another tab or device saved newer changes. Reload to see them (your current in-tab edits will be discarded), or keep editing: your next save replaces them.
           </span>
           <button
             className="demo-banner-btn primary"
             onClick={() => { try { sessionStorage.removeItem(PENDING_SAVE_KEY); } catch { /* ignore */ } window.location.reload(); }}
           >Reload</button>
-          <button className="demo-banner-btn" onClick={() => setSaveConflict(false)}>Keep editing</button>
+          <button className="demo-banner-btn" onClick={() => { saverRef.current?.release(); setSaveConflict(false); }}>Keep editing</button>
         </div>
       )}
       {/* Every surface below sits inside a boundary of its own (surface_boundary.jsx): a throw in one turns that

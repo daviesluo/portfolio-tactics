@@ -5,7 +5,8 @@
 // while the board looked saved. Now a change counts as saved only once the server says so. A failed save is said on the
 // page and tried again after a bounded backoff, and a newer edit takes over from it: the board it sends already holds
 // the older change. A conflict (412) is never tried again, because the server's newer copy is the user's to choose, in
-// the conflict banner. One request is in flight at a time and the newest board waits behind it, so an edit undone while
+// the conflict banner, and until they do nothing at all is sent (`hold`): every save goes through here, so an edit, the
+// exchange rates or a Trading 212 fill that changes the board meanwhile waits for the choice too. One request is in flight at a time and the newest board waits behind it, so an edit undone while
 // its save is in flight is sent afterwards, and the server ends on what the board shows.
 
 /** The waits before each retry of a failed save; after the last, the page offers a retry by hand. */
@@ -37,6 +38,9 @@ export function createPortfolioSaver({ save, onSaved, onConflict, onFailing, set
   let waiting = null;
   // Bumped by reset(): a request sent before it no longer counts for anything.
   let gen = 0;
+  // A conflict the user has not answered: nothing is sent while it stands. The 412 (or the load) has by then read the server's
+  // newer version, so any save sent now would be taken, over the copy the bar is asking about (2026-12-22).
+  let held = false;
 
   const clearWaiting = () => {
     if (waiting && waiting.timer != null) clearTimer(waiting.timer);
@@ -62,9 +66,10 @@ export function createPortfolioSaver({ save, onSaved, onConflict, onFailing, set
           return;
         }
         if (result && result.ok === false && result.conflict === true) {
+          // An edit queued behind it is not sent either: the page asks for it again after `release`.
+          held = true;
           onConflict(job.fp);
           onFailing(null);
-          if (queued && queued.fp !== job.fp) send(queued, 1);
           return;
         }
         // Failed. A newer board waiting behind this one carries this change too: send it instead.
@@ -89,23 +94,38 @@ export function createPortfolioSaver({ save, onSaved, onConflict, onFailing, set
     },
     /** Save this board: now when nothing is in flight, else once the request in flight has answered. */
     request(/** @type {string} */ fp, /** @type {any} */ portfolio) {
+      if (held) return;
       if (waiting) { clearWaiting(); onFailing(null); }
       if (inflight) { next = { fp, portfolio }; return; }
       send({ fp, portfolio }, 1);
     },
     /** The page's retry button: send a failed save now. */
     retryNow() {
-      if (!waiting || inflight) return;
+      if (!waiting || inflight || held) return;
       const w = waiting;
       clearWaiting();
       send(w, 1);
     },
+    /** Whether a conflict waits for the user's choice: until `release`, nothing is sent. */
+    isHeld() { return held; },
+    /** The page found a conflict itself (a reload with a draft made against an older version): send nothing, as after a 412. */
+    hold() {
+      gen += 1;
+      clearWaiting();
+      inflight = null;
+      next = null;
+      held = true;
+      onFailing(null);
+    },
+    /** The user chose this tab's board: saves go out again, against the version the conflict's answer read. */
+    release() { held = false; },
     /** The board was replaced (another tab's save, or the page going away): nothing queued, waiting or sent counts. */
     reset() {
       gen += 1;
       clearWaiting();
       inflight = null;
       next = null;
+      held = false;
       onFailing(null);
     },
   };
@@ -125,16 +145,28 @@ export function createPortfolioSaver({ save, onSaved, onConflict, onFailing, set
  *
  * @param {any} pending  the parsed draft: `{ fp, portfolio, baseVersion?, ts }`
  * @param {string} loadedFp  the fingerprint (portfolioUserFingerprint) of the board the server answered
- * @param {number | null} loadedVersion  the version it answered with (null: a server that sends none)
+ * @param {number} loadedVersion  the version it answered with (knownPortfolioVersion)
  * @returns {'none' | 'replay' | 'conflict'}  nothing to replay; replay it, and its save goes out as it would have;
  *   or show it under the conflict bar, unsaved
  */
 export function pendingDraftAction(pending, loadedFp, loadedVersion) {
   if (!pending || !pending.fp || !pending.portfolio || pending.fp === loadedFp) return 'none';
-  // A draft written before drafts carried their version (the bundle before 2026-10-08), or a server that sends no
-  // version, says nothing either way: replayed, as before.
-  if (typeof pending.baseVersion !== 'number' || typeof loadedVersion !== 'number') return 'replay';
-  return pending.baseVersion === loadedVersion ? 'replay' : 'conflict';
+  // A draft written before drafts carried their version (the bundle before 2026-10-08) says nothing either way: replayed, as before.
+  if (pending.baseVersion === undefined) return 'replay';
+  // A null one is a bundle's that had read no version (its load had failed; until 2026-12-22): its save asks for an empty store, 0.
+  return (pending.baseVersion ?? 0) === loadedVersion ? 'replay' : 'conflict';
+}
+
+/**
+ * The draft of a board that changed while a conflict waits for the user's choice: the board as it is now, on the version the
+ * refused edit was made against, so that a reload asks again and never replays it onto the board it lost to.
+ *
+ * @param {any} refused  the parsed draft of the refused edit, or null
+ * @param {string} fp @param {any} portfolio
+ * @returns {{ fp: string, portfolio: any, baseVersion: number, ts: number }}
+ */
+export function heldDraft(refused, fp, portfolio) {
+  return { fp, portfolio, baseVersion: refused?.baseVersion ?? 0, ts: Date.now() };
 }
 
 /**
@@ -143,10 +175,10 @@ export function pendingDraftAction(pending, loadedFp, loadedVersion) {
  *
  * @param {any} pending  the parsed draft, or null
  * @param {string} savedFp  the fingerprint the server just took
- * @param {number | null} version  the version this tab now builds on (knownPortfolioVersion), null when unknown
+ * @param {number} version  the version this tab now builds on (knownPortfolioVersion)
  * @returns {any | null}  the draft to keep, or null to remove it
  */
 export function draftAfterSave(pending, savedFp, version) {
   if (!pending || pending.fp === savedFp) return null;
-  return typeof version === 'number' ? { ...pending, baseVersion: version } : pending;
+  return { ...pending, baseVersion: version };
 }

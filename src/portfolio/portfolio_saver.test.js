@@ -1,7 +1,8 @@
 // The board's saves (portfolio_saver.js): a change is saved only when the server says so, a failed save is said and
 // tried again with a bounded backoff, a conflict is never retried, and one request is in flight at a time.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPortfolioSaver, draftAfterSave, pendingDraftAction, SAVE_RETRY_DELAYS_MS } from './portfolio_saver.js';
+import { createPortfolioSaver, draftAfterSave, heldDraft, pendingDraftAction, SAVE_RETRY_DELAYS_MS } from './portfolio_saver.js';
+import { _resetLastKnownVersion, knownPortfolioVersion } from './portfolio_remote.js';
 
 /** A server whose answers the test hands out one at a time, and which records the boards it was sent. */
 function server() {
@@ -104,6 +105,45 @@ describe('createPortfolioSaver', () => {
     expect(w.saver.target(w.confirmed())).toBe('fp1');
   });
 
+  it('sends nothing while a conflict is unanswered, and saves again once the user keeps this board', async () => {
+    const w = world();
+    w.saver.request('fp1', { n: 1 });
+    await flush();
+    w.saver.request('fp2', { n: 2 });                        // an edit queued behind the refused one
+    w.s.calls[0].resolve({ ok: false, conflict: true });
+    await flush();
+    expect(w.conflicts).toEqual(['fp1']);
+    expect(w.saver.isHeld()).toBe(true);
+    expect(w.s.calls).toHaveLength(1);                       // the old code sent fp2 here, over the newer copy
+    w.saver.request('fp3', { n: 3 });                        // the exchange rates arrive, a fill lands, another edit
+    w.saver.retryNow();
+    await vi.advanceTimersByTimeAsync(3600e3);
+    expect(w.s.calls).toHaveLength(1);
+    w.saver.release();                                       // Keep editing
+    w.saver.request('fp3', { n: 3 });
+    await flush();
+    expect(w.s.calls[1].portfolio).toEqual({ n: 3 });
+    w.s.calls[1].resolve({ ok: true });
+    await flush();
+    expect(w.confirmed()).toBe('fp3');
+    expect(w.conflicts).toEqual(['fp1']);
+  });
+
+  it('a conflict the page found itself holds a waiting retry too, and a board replaced ends the hold', async () => {
+    const w = world();
+    w.saver.request('fp1', { n: 1 });
+    await flush();
+    w.s.calls[0].resolve({ ok: false });
+    await flush();
+    w.saver.hold();
+    await vi.advanceTimersByTimeAsync(3600e3);
+    expect(w.s.calls).toHaveLength(1);
+    w.saver.reset();
+    w.saver.request('fp2', { n: 2 });
+    await flush();
+    expect(w.s.calls).toHaveLength(2);
+  });
+
   it('a newer edit takes over from a waiting retry, which never fires', async () => {
     const w = world();
     w.saver.request('fp1', { n: 1 });
@@ -192,10 +232,26 @@ describe('pendingDraftAction', () => {
     expect(pendingDraftAction({ portfolio: board, ts: 1, baseVersion: 7 }, 'fp-server', 7)).toBe('none');
   });
 
-  it('replays, as before, a draft with no version (written by the earlier bundle) or from a server that sends none', () => {
+  it('replays, as before, a draft with no version (written by the bundle before 2026-10-08)', () => {
     expect(pendingDraftAction(draft({}), 'fp-server', 7)).toBe('replay');
-    expect(pendingDraftAction(draft({ baseVersion: null }), 'fp-server', 7)).toBe('replay');
-    expect(pendingDraftAction(draft({ baseVersion: 6 }), 'fp-server', null)).toBe('replay');
+  });
+
+  // The website check of 2026-12-22: the first load failed, an edit of the demo board was drafted, and the reload, whose load
+  // answered, replayed it over the stored board.
+  it('the draft of a board changed under an unanswered conflict still meets one at the next reload', () => {
+    const d = heldDraft(draft({ baseVersion: 6 }), 'fp-later', { n: 9 });
+    expect([d.fp, d.portfolio, d.baseVersion]).toEqual(['fp-later', { n: 9 }, 6]);
+    expect(pendingDraftAction(d, 'fp-server', 7)).toBe('conflict');
+    expect(pendingDraftAction(heldDraft(null, 'fp-later', { n: 9 }), 'fp-server', 7)).toBe('conflict');
+  });
+
+  it('never replays a draft of a tab that had read no version onto a stored board', () => {
+    _resetLastKnownVersion();
+    const made = JSON.parse(JSON.stringify(draft({ baseVersion: knownPortfolioVersion() })));   // as the tab stores it
+    expect(made.baseVersion).toBe(0);
+    expect(pendingDraftAction(made, 'fp-server', 41)).toBe('conflict');
+    expect(pendingDraftAction(draft({ baseVersion: null }), 'fp-server', 41)).toBe('conflict');   // the bundle before wrote null
+    expect(pendingDraftAction(made, 'fp-server', 0)).toBe('replay');                              // nothing is stored: the first save
   });
 });
 
@@ -210,10 +266,5 @@ describe('draftAfterSave', () => {
     const kept = draftAfterSave({ fp: 'fpB', portfolio: { n: 2 }, baseVersion: 6, ts: 5 }, 'fpA', 7);
     expect(kept).toEqual({ fp: 'fpB', portfolio: { n: 2 }, baseVersion: 7, ts: 5 });
     expect(pendingDraftAction(kept, 'fpA', 7)).toBe('replay');
-  });
-
-  it('leaves the draft\'s version alone when the save gave none', () => {
-    const pending = { fp: 'fpB', portfolio: {}, baseVersion: 6 };
-    expect(draftAfterSave(pending, 'fpA', null)).toBe(pending);
   });
 });

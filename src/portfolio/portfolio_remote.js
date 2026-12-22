@@ -58,21 +58,22 @@ function dataHeaders() {
 // caller instead of clobbering their change. Module-scoped on
 // purpose: the value lives across the load/save lifecycle of a
 // single tab without leaking into per-call argument lists, and a
-// missed update from the server (cold project, error response) just
-// falls back to "no If-Match" — the server then writes through
-// (backward-compatible path) and we re-acquire the version on the
-// reply.
+// missed update from the server (cold project, error response)
+// leaves it null, which a save sends as 0: "nothing stored yet",
+// refused by any stored board.
 let lastKnownVersion = null;
 
 /**
- * The server version this tab's board builds on: the one its next save sends as `If-Match` (null until a load has
- * answered with one). app.jsx stamps it on the pending-save draft, so that after a reload a draft is replayed only onto
- * the version it was made against (`pendingDraftAction` in portfolio_saver.js, review F20).
+ * The server version this tab's board builds on: the one its next save sends as `If-Match`, 0 ("nothing is stored yet") until a
+ * load has answered with one. The one place that says so, for the save below and for app.jsx's pending-save draft, which carries it
+ * so that after a reload a draft is replayed only onto the version it was made against (`pendingDraftAction` in
+ * portfolio_saver.js, review F20). Two readings of it would drift: a draft that said "no version" after a failed load was
+ * replayed over the stored board by the next reload.
  *
- * @returns {number | null}
+ * @returns {number}
  */
 export function knownPortfolioVersion() {
-  return lastKnownVersion;
+  return lastKnownVersion ?? 0;
 }
 
 /**
@@ -131,8 +132,7 @@ export async function loadPortfolioRemote() {
     const body = await res.json();
     // Cache the server's version so the next save can prove it
     // hasn't been clobbered. Server always sends `version` (0 for
-    // cold project); a missing field means we're talking to a
-    // pre-0013 deploy and should skip If-Match entirely.
+    // cold project).
     if (typeof body?.version === 'number') {
       lastKnownVersion = body.version;
     }
@@ -182,14 +182,10 @@ export async function savePortfolioRemote(p) {
   }
   try {
     const headers = dataHeaders();
-    // Send If-Match only when we have a server-supplied version. A
-    // null lastKnownVersion (cold mount before any load completed, or
-    // an old pre-0013 deploy) means we skip the optimistic check and
-    // fall through to the legacy unconditional write — same behaviour
-    // as before this PR.
-    if (lastKnownVersion != null) {
-      headers['If-Match'] = String(lastKnownVersion);
-    }
+    // The version this tab last read, always. No version means its load failed: 0, "nothing is stored yet", so the first save of
+    // a new project goes through and any stored board refuses it (412, the CONFLICT bar). Sent without one, a save writes over
+    // whatever is there: after a failed first load, "Reset to empty" on the demo board and the next edit replaced the real one.
+    headers['If-Match'] = String(knownPortfolioVersion());
     const res = await fetch(`${EDGE_DATA_URL}?action=save`, {
       method: "POST",
       headers,

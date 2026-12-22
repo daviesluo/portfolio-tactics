@@ -86,7 +86,7 @@ vi.mock('../portfolio/portfolio_remote.js', () => ({
   loadPortfolioRemote: vi.fn(() => Promise.resolve(null)),
   savePortfolioRemote: vi.fn(() => Promise.resolve({ ok: true })),
   portfolioUserFingerprint: vi.fn(() => 'fingerprint'),
-  knownPortfolioVersion: vi.fn(() => null),
+  knownPortfolioVersion: vi.fn(() => 0),
   PORTFOLIO_BROADCAST_CHANNEL: 'dp.portfolio',
 }));
 vi.mock('../prices/prefetch.js', () => ({ prefetchAllChartData: vi.fn() }));
@@ -685,7 +685,7 @@ describe('App — an unsaved edit left by a tab that reloaded', () => {
   });
   afterEach(() => {
     vi.mocked(portfolioUserFingerprint).mockImplementation(() => 'fingerprint');
-    vi.mocked(knownPortfolioVersion).mockReturnValue(null);
+    vi.mocked(knownPortfolioVersion).mockReturnValue(0);
     localStorage.removeItem('dp.lastPrices');
     delete /** @type {any} */ (globalThis).__headerProps;
   });
@@ -703,6 +703,38 @@ describe('App — an unsaved edit left by a tab that reloaded', () => {
     expect(savePortfolioRemote).not.toHaveBeenCalled();
     expect(JSON.parse(sessionStorage.getItem('dp.pendingSave') || '{}').baseVersion).toBe(6);   // kept for the bar's choice
   }, 10000);
+
+  // 2026-12-22: the board changed by itself under the bar (the deposit exchange rates arriving), and that change was saved
+  // against the version just loaded: their board was replaced while the bar still asked.
+  it('a board that changes by itself under the CONFLICT bar saves nothing; Keep editing then saves it, and saves go on', async () => {
+    setAdminToken();
+    leaveDraft(6);
+    vi.mocked(portfolioUserFingerprint).mockImplementation((p) => `${/** @type {any} */ (p)?.holdings?.NVDA?.shares}@${/** @type {any} */ (p)?.holdings?.NVDA?.lastPrice}`);
+    vi.mocked(loadPortfolioRemote).mockResolvedValueOnce(/** @type {any} */ (structuredClone(SERVER_PORTFOLIO)));
+    vi.mocked(knownPortfolioVersion).mockReturnValue(7);
+    const at = (lastPrice) => /** @type {any} */ ({ updates: { NVDA: { lastPrice, prevClose: 118, dayPct: 0, extPrice: null, currency: 'USD' } }, source: 'live' });
+
+    const { findByText, getByText, queryByText } = render(<App />);
+    await findByText(/CONFLICT — another tab or device saved newer changes/, undefined, { timeout: 3000 });
+    await waitFor(() => expect(header().metrics.marketValue).toBe(1440));
+    vi.mocked(refreshPrices).mockResolvedValue(at(130));
+    await act(async () => { header().onRefresh(); });
+    await waitFor(() => expect(header().metrics.marketValue).toBe(1560));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(savePortfolioRemote).not.toHaveBeenCalled();
+    const kept = JSON.parse(sessionStorage.getItem('dp.pendingSave') || '{}');
+    expect([kept.baseVersion, kept.portfolio.holdings.NVDA.shares]).toEqual([6, 12]);   // a reload asks again, with the edit still there
+
+    await act(async () => { getByText('Keep editing').click(); });
+    expect(queryByText(/CONFLICT/)).toBeNull();
+    await waitFor(() => expect(savePortfolioRemote).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(/** @type {any} */ (vi.mocked(savePortfolioRemote).mock.calls[0][0]).holdings.NVDA.shares).toBe(12);
+    await waitFor(() => expect(sessionStorage.getItem('dp.pendingSave')).toBeNull());
+    vi.mocked(refreshPrices).mockResolvedValue(at(140));
+    await act(async () => { header().onRefresh(); });
+    await waitFor(() => expect(savePortfolioRemote).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    vi.mocked(refreshPrices).mockResolvedValue(/** @type {any} */ ({ updates: {}, source: 'live' }));
+  }, 15000);
 
   it('nothing saved since: the edit is put back and saved, and its draft cleared', async () => {
     setAdminToken();
