@@ -1006,11 +1006,8 @@ body {
 /* ============= SIDEBAR ============= */
 .sidebar {
   display: flex; flex-direction: column; gap: 14px;
-  padding-right: 4px;
   min-width: 0;
 }
-.sidebar::-webkit-scrollbar { width: 6px; }
-.sidebar::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
 
 .panel {
   border: 1px solid var(--line);
@@ -1718,7 +1715,7 @@ body {
   .mc-card-head { margin-bottom: 4px; }
   .mc-price { font-size: 14px; margin-bottom: 3px; letter-spacing: -0.01em; }
   .mc-footer { font-size: 10px; }
-  .panel-title { font-size: 9px; margin-bottom: 0; }
+  .panel-title { font-size: 9px; }
   .mc-hide-mobile { display: none !important; }
 
   /* UPCOMING EARNINGS slots between MarketConditions (order:3) and
