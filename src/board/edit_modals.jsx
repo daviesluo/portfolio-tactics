@@ -3,7 +3,7 @@
 // from a click, so the app loads this chunk after its first paint (`prefetchModalChunks`) instead of in front of it. The
 // frame they draw in, `Modal`, and the themed confirm stay in modals.jsx, which the board itself uses.
 import React from 'react';
-import { fmtSharesFor as fmtShFor, pctColor as pctClo, normalizeDecimalInput } from '../app/formatters.js';
+import { fmtSharesFor as fmtShFor, pctColor as pctClo, normalizeDecimalInput, unreadableNumber } from '../app/formatters.js';
 import { currencySymbol as curSym, detectCurrency } from '../portfolio/fx.js';
 import { cleanLots, localToday, latestRowDate } from '../portfolio/lots.js';
 import { ledgerProvenance, SRC_OTHER } from '../portfolio/t212_fills.js';
@@ -109,6 +109,8 @@ function EditTickerModal({ ticker, holding, positions, t212Orders = /** @type {a
   const futureCount = rows.filter(
     (r) => typeof r?.date === 'string' && r.date.trim() > latestRowDate(),
   ).length;
+  // A quantity or price that is no number ("4,5") was dropped on Save without a word too.
+  const unreadable = rows.filter((r) => unreadableNumber(r?.shares) || unreadableNumber(r?.price)).length;
 
   // Where the rows above came from. The refresh tick rebuilds a synced
   // holding's ledger out of the broker's own fills (t212_fills.js), so
@@ -219,6 +221,13 @@ function EditTickerModal({ ticker, holding, positions, t212Orders = /** @type {a
               : `${futureCount} entries are dated in the future and will be dropped on save.`}
           </div>
         )}
+        {unreadable > 0 && (
+          <div className="lot-warn mono" role="alert">
+            {unreadable === 1
+              ? '1 entry has a number that cannot be read and will be dropped on save.'
+              : `${unreadable} entries have a number that cannot be read and will be dropped on save.`}
+          </div>
+        )}
         {net.shares < 0 && (
           <div className="lot-warn mono" role="alert">
             Sales exceed purchases by {fmtShFor(-net.shares, ticker)} shares — check the numbers.
@@ -314,6 +323,9 @@ function EditTickerModal({ ticker, holding, positions, t212Orders = /** @type {a
   );
 }
 
+/** Said under a number field that holds no number, which keeps its Save or Sign off. */
+const NOT_A_NUMBER = 'Not a number: write it as 1250.50';
+
 function CashModal({ amount, onClose, onSave }) {
   const [val, setVal] = React.useState(String(amount || 0));
   // Same dirty-flag confirm as EditTickerModal — typing a new cash
@@ -325,6 +337,7 @@ function CashModal({ amount, onClose, onSave }) {
     if (isDirty && !(await confirm(DISCARD_CONFIRM))) return;
     onClose();
   }, [isDirty, onClose, confirm]);
+  const unreadable = unreadableNumber(val);
   const save = () => { onSave(Number(val) || 0); };
   return (
     <Modal onClose={safeClose} size="sm">
@@ -337,14 +350,14 @@ function CashModal({ amount, onClose, onSave }) {
         <button className="btn-ghost icon" onClick={safeClose} aria-label="Close">✕</button>
       </header>
       <div className="modal-body form">
-        <FormRow label="Amount (USD)">
+        <FormRow label="Amount (USD)" hint={unreadable ? NOT_A_NUMBER : null}>
           <input className="inp mono" autoFocus value={val} onChange={(e) => setVal(normalizeDecimalInput(e.target.value))} inputMode="decimal" />
         </FormRow>
       </div>
       <footer className="modal-foot">
         <div className="spacer" />
         <button className="btn-ghost" onClick={safeClose}>Cancel</button>
-        <button className="btn-primary" onClick={save}>Save</button>
+        <button className="btn-primary" onClick={save} disabled={unreadable}>Save</button>
       </footer>
     </Modal>
   );
@@ -365,8 +378,9 @@ function AddTickerModal({ posKey, position, onClose, onAdd }) {
     ? "In USD"
     : `In ${cur} (${sym}) — values on the board are converted to USD using live FX`;
 
+  const cannotSign = !ticker.trim() || [shares, cost, lastPrice].some(unreadableNumber);
   const submit = () => {
-    if (!ticker.trim()) return;
+    if (cannotSign) return;
     onAdd(ticker, shares, cost, lastPrice || cost, buyDate);
   };
 
@@ -387,9 +401,9 @@ function AddTickerModal({ posKey, position, onClose, onAdd }) {
         <FormRow label="Ticker" hint="e.g. NVDA · BTC-USD · 005827 (CN fund) · IWDA.L (London)">
           <input className="inp mono upper" autoFocus value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} />
         </FormRow>
-        <FormRow label="Shares"><input className="inp mono" value={shares} onChange={(e) => setShares(normalizeDecimalInput(e.target.value))} inputMode="decimal" /></FormRow>
-        <FormRow label={`Avg cost (${sym})`} hint={costHint}><input className="inp mono" value={cost} onChange={(e) => setCost(normalizeDecimalInput(e.target.value))} inputMode="decimal" /></FormRow>
-        <FormRow label={`Last price (${sym})`} hint="Leave blank to use avg cost until first live refresh">
+        <FormRow label="Shares" hint={unreadableNumber(shares) ? NOT_A_NUMBER : null}><input className="inp mono" value={shares} onChange={(e) => setShares(normalizeDecimalInput(e.target.value))} inputMode="decimal" /></FormRow>
+        <FormRow label={`Avg cost (${sym})`} hint={unreadableNumber(cost) ? NOT_A_NUMBER : costHint}><input className="inp mono" value={cost} onChange={(e) => setCost(normalizeDecimalInput(e.target.value))} inputMode="decimal" /></FormRow>
+        <FormRow label={`Last price (${sym})`} hint={unreadableNumber(lastPrice) ? NOT_A_NUMBER : 'Leave blank to use avg cost until first live refresh'}>
           <input className="inp mono" value={lastPrice} onChange={(e) => setLastPrice(normalizeDecimalInput(e.target.value))} inputMode="decimal" />
         </FormRow>
         <FormRow label="Buy date" hint="Used by the YTD performance chart to compute historical portfolio value">
@@ -400,7 +414,7 @@ function AddTickerModal({ posKey, position, onClose, onAdd }) {
       <footer className="modal-foot">
         <div className="spacer" />
         <button className="btn-ghost" onClick={onClose}>Cancel</button>
-        <button className="btn-primary" onClick={submit} disabled={!ticker.trim()}>Sign</button>
+        <button className="btn-primary" onClick={submit} disabled={cannotSign}>Sign</button>
       </footer>
     </Modal>
   );

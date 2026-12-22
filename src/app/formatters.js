@@ -256,17 +256,27 @@ export function pctIsFlat(pct) {
 /**
  * Normalise a decimal field's raw input as the user types.
  *
- * Only job: give a bare leading decimal point its zero, so typing
- * `.5` in a shares / price box reads back as `0.5`. Everything else is
- * returned untouched — this runs on every keystroke, so it must never
- * fight the user mid-entry (a half-typed `0.` or `1.` has to survive).
- *
- * Purely cosmetic for the maths: `Number('.5')` is already 0.5. It's
- * the field that looked wrong, not the value.
+ * Two jobs. A bare leading decimal point gets its zero, so typing
+ * `.5` in a shares / price box reads back as `[•]` (the look alone:
+ * `Number('.5')` is already [•]). And commas between thousands go, as
+ * a figure copied from a statement carries them: `Number('[•]')` is
+ * NaN, which Save read as nothing — cash typed "[•]" was saved as [•]
+ * and a trade of "[•]" shares dropped ([•]-[•]-[•]). Everything else
+ * is returned untouched — this runs on every keystroke, so it must
+ * never fight the user mid-entry (a half-typed `[•].` or `[•].` has to
+ * survive), and a comma that is not between thousands ("[•]") stays
+ * for `unreadableNumber` to say.
  */
 export function normalizeDecimalInput(raw) {
   const s = String(raw ?? '');
+  if (/^\s*-?[1-9]\d*(,\d{3})+(\.\d*)?\s*$/.test(s)) return s.replace(/[,\s]/g, '');
   if (s.startsWith('.')) return `0${s}`;
   if (s.startsWith('-.')) return `-0${s.slice(1)}`;
   return s;
+}
+
+/** Whether a number field holds something that is no number ("4,5", "abc"): Save would read it as nothing. An empty one is not. */
+export function unreadableNumber(raw) {
+  const s = String(raw ?? '').trim();
+  return s !== '' && !Number.isFinite(Number(s));
 }

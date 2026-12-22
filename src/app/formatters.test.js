@@ -6,7 +6,7 @@
 // exactly — only that they carry no magnitude suffix.)
 
 import { describe, it, expect } from 'vitest';
-import { fmtDayMonth, fmtMoney, fmtMonth, fmtPct, fmtShares, fmtSharesFor, gainColor, gainPctOf, MONTHS, normalizeDecimalInput, pctInBrackets, signedFixed } from './formatters.js';
+import { fmtDayMonth, fmtMoney, fmtMonth, fmtPct, fmtShares, fmtSharesFor, gainColor, gainPctOf, MONTHS, normalizeDecimalInput, pctInBrackets, signedFixed, unreadableNumber } from './formatters.js';
 
 describe('fmtMoney — magnitude tiers', () => {
   it('>= $1T → trillions with a T suffix', () => {
@@ -165,6 +165,16 @@ describe('normalizeDecimalInput', () => {
     expect(normalizeDecimalInput(undefined)).toBe('');
     // Not this helper's job to validate — it only fixes the leading dot.
     expect(normalizeDecimalInput('abc')).toBe('abc');
+  });
+
+  it('drops the commas between thousands, and no other', () => {
+    expect(['1,250', '10,000.50', '1,234,567', '1250,000', '-2,000'].map(normalizeDecimalInput)).toEqual(['1250', '10000.50', '1234567', '1250000', '-2000']);
+    for (const v of ['1,', '1,2', '1,25', '4,5', '0,125', '1,2345']) expect(normalizeDecimalInput(v)).toBe(v);
+  });
+
+  it('what is left that is no number is said, an empty or a half-typed field is not', () => {
+    expect(['4,5', '1,2', 'abc', '1.2.3'].map(unreadableNumber)).toEqual([true, true, true, true]);
+    expect(['', ' ', null, undefined, '0.', '12.5', '-3', 7].map(unreadableNumber)).toEqual(Array(8).fill(false));
   });
 
   it('the normalised text parses to the same number the raw text did', () => {
