@@ -118,17 +118,29 @@ export function dropDot00(text) {
 }
 
 /**
+ * A signed change to `digits` places; one that rounds to zero carries no sign ("0.00", never "-0.00" or "+0.00").
+ * @param {number} n @param {number} digits
+ */
+export function signedFixed(n, digits) {
+  const t = n.toFixed(digits);
+  if (Number(t) === 0) return (0).toFixed(digits);
+  return n > 0 ? `+${t}` : t;
+}
+
+/**
  * @param {number | null | undefined} n
  * @param {{precision?: number}} [opts]
  */
 export const fmtPct = (n, opts = {}) => {
   if (n == null || isNaN(n)) return "—";
-  const sign = n > 0 ? "+" : "";
   // Default 2 decimals (the legacy behaviour every existing caller
   // sees). The mobile scoreboard's DAY CHANGE passes precision: 0
   // for an integer percent — see Header in header_sidebar.jsx.
-  return sign + n.toFixed(opts.precision ?? 2) + "%";
+  return signedFixed(n, opts.precision ?? 2) + "%";
 };
+
+/** The currency pairs shown to four decimals, on the Market Conditions card and its chart alike. */
+export const FX_4DP = new Set(['GBPUSD=X', 'GBPCNY=X', 'USDCNY=X']);
 
 /** @param {number | null | undefined} n */
 export const fmtPrice = (n) => {
@@ -167,6 +179,23 @@ export const pctColor = (n) => {
   if (n == null || isNaN(n) || Math.abs(n) < 0.005) return "var(--chalk-dim)";
   return n >= 0 ? "var(--gain)" : "var(--loss)";
 };
+
+/**
+ * A gain's percent of what was put in. With nothing left in (a strategy that has paid out more than it was given) a gain has no
+ * percent: null, never 0. No gain on nothing (the cash row) is 0 %.
+ * @param {number} gain @param {number} base
+ * @returns {number | null}
+ */
+export function gainPctOf(gain, base) {
+  if (base > 0) return (gain / base) * 100;
+  return Math.abs(gain) >= 0.005 ? null : 0;
+}
+
+/** A gain's colour: by its percent, or by the amount's own sign where it has none (`gainPctOf`). @param {number | null | undefined} pct @param {number | null | undefined} gain */
+export const gainColor = (pct, gain) => pctColor(pct == null ? gain : pct);
+
+/** The percent in brackets after a gain, a space before it; nothing where the gain has none. @param {number | null | undefined} pct */
+export const pctInBrackets = (pct) => (pct == null ? '' : ` (${fmtPct(pct)})`);
 
 // e.g. 1m 24s / 12s / 1h 03m
 /** @param {number | null | undefined} ms */

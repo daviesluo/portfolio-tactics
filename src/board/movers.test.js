@@ -142,6 +142,25 @@ describe('rankMovers — membership', () => {
   });
 });
 
+// a private slot on the live board (2026-12-22): more was paid out of it than was put in, so its cost is below nought. Its gain was
+// the largest of the 3M window and the dollar list left it out.
+describe('a strategy whose cost is nought or less', () => {
+  // 10 units in at 100, 5 of them out at 200.4: 2 more out than in, and 5 units left at 300.
+  const paidOut = { ticker: 'a private slot', strategy: 'x', shares: 5, cost: -0.4, fx: 1, lastPrice: 300, isCash: false, currency: 'USD',
+    lots: [{ date: '2026-09-01', shares: 10, cost: 100 }], sells: [{ date: '2026-09-10', shares: 5, price: 200.4 }] };
+  const ctx = { tickerSeries: {}, anchorDate: '2026-08-20', todayDate: '2026-09-18', nowMs: Date.parse('2026-09-18T20:00:00Z') };
+  it('has a move in dollars and none in per cent', () => {
+    expect(holdingMoveOver(paidOut, ctx)).toEqual({ pct: null, usd: 1502 });
+    expect(holdingMoveOver({ ...paidOut, strategy: undefined }, ctx)).toBe(null);
+  });
+  it('ranks in the dollar list and not in the per-cent one', () => {
+    const rank = (metric) => rankMovers([paidOut, player('AAA')], { window: '1M', metric,
+      moveOf: (p) => (p.ticker === 'AAA' ? { pct: 5, usd: 50 } : holdingMoveOver(p, ctx)) });
+    expect(rank('usd').winners.map((r) => r.ticker)).toEqual(['a private slot', 'AAA']);
+    expect(rank('pct').winners.map((r) => r.ticker)).toEqual(['AAA']);
+  });
+});
+
 describe('rankMovers — order, sides and scale', () => {
   // One book, two questions. A 7.94 % pop on a small position tops the
   // percentage list; a 1.02 % drift on the largest holding owns the

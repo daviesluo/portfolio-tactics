@@ -5,7 +5,7 @@
 // and pinned by tests without mounting React. The component's effects /
 // geometry / render still live in the modal itself.
 
-import { fmtPrice as fmtPr } from '../app/formatters.js';
+import { FX_4DP, fmtPrice as fmtPr } from '../app/formatters.js';
 import { ChartStore } from '../prices/chart_store.js';
 import { BOARD_STRATEGIES } from '../portfolio/board_strategies.js';
 
@@ -54,19 +54,34 @@ export const TICKER_DISPLAY_NAMES = {
 // have a meaningful EPS so the button stays hidden.
 export const INDEX_PE_ALLOWED = new Set(['^GSPC', '^NDX', '^RUT', '^SOX']);
 
-const FX_4DP = new Set(['GBPUSD=X', 'GBPCNY=X', 'USDCNY=X']);
 
 // Per-ticker price formatter. Indices / futures / forex / yields don't
 // carry a currency symbol; yields are rendered as percentages; the two
 // FX pairs the app shows always need 4 dp. Stocks fall through to the
-// currency-prefixed format the modal had before.
-export function fmtTickerPrice(price, ticker, sym) {
+// currency-prefixed format the modal had before. `digits` (axisDigits)
+// is for a chart whose whole range is a few hundredths wide.
+/** @param {number | null | undefined} price @param {string} ticker @param {string} sym @param {number | null} [digits] */
+export function fmtTickerPrice(price, ticker, sym, digits = null) {
   if (price == null || !isFinite(price)) return '—';
+  if (digits != null) return `${/^\^|=[FX]$/.test(ticker) ? '' : sym}${price.toFixed(digits)}${ticker === '^TNX' ? '%' : ''}`;
   if (ticker === '^TNX') return price.toFixed(2) + '%';
   if (FX_4DP.has(ticker)) return price.toFixed(4);
   if (/=X$/.test(ticker)) return price.toFixed(4);
   if (/^\^/.test(ticker) || /=F$/.test(ticker)) return fmtPr(price);
   return `${sym}${fmtPr(price)}`;
+}
+
+/**
+ * The decimals a price axis needs beyond its usual ones for every tick to read differently, or null when the usual ones
+ * do. A strategy's unit price moves a hundredth of a per cent in a day: its 1D axis read "£1.72" five times.
+ * @param {number[]} ticks @param {string} ticker @param {string} sym
+ * @returns {number | null}
+ */
+export function axisDigits(ticks, ticker, sym) {
+  const apart = (/** @type {number | null} */ d) => new Set(ticks.map(v => fmtTickerPrice(v, ticker, sym, d))).size === ticks.length;
+  if (apart(null)) return null;
+  for (let d = 3; d < 6; d++) if (apart(d)) return d;
+  return 6;
 }
 
 // Which crosshair-label format a range uses: bare time for the single

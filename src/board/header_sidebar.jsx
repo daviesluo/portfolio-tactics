@@ -6,7 +6,7 @@
 import React from 'react';
 import {
   fmtMoney as fmM,
-  fmtPct as fmP,
+  FX_4DP, fmtPct as fmP, gainColor, pctInBrackets, signedFixed,
   fmtPrice as fmtPr,
   pctColor as pcC,
   formatAgo,
@@ -797,8 +797,8 @@ function Sidebar({ metrics, source, portfolio, marketData, extendedHours, phase,
                   <span className="mono dim">{pct == null ? '—' : `${pct.toFixed(1)}%`}</span>
                   {/* Each row's gain is counted from its costs, net of the dividends: a dash until those are known, as
                       on the scoreboard (`costsPending`). */}
-                  <span className="mono" style={{ color: fxPending || costsPending ? undefined : pcC(p.unrlPct) }}>
-                    {money(costsPending ? null : p.unrlGL, { signed: true })} ({fmP(fxPending || costsPending ? null : p.unrlPct)})
+                  <span className="mono" style={{ color: fxPending || costsPending ? undefined : gainColor(p.unrlPct, p.unrlGL) }}>
+                    {money(costsPending ? null : p.unrlGL, { signed: true })}{fxPending || costsPending ? ' (—)' : pctInBrackets(p.unrlPct)}
                   </span>
                 </div>
               </div>
@@ -908,16 +908,14 @@ const MC_INDICES = [
 
 function fmtChg(n, baseTicker) {
   if (n == null || isNaN(n)) return "—";
-  const sign = n >= 0 ? "+" : "";
-  if (baseTicker === "^TNX")               return sign + n.toFixed(2) + "%";
-  if (baseTicker && FX_4DP.has(baseTicker)) return sign + n.toFixed(4);
-  const abs  = Math.abs(n);
+  if (baseTicker === "^TNX")               return signedFixed(n, 2) + "%";
+  if (baseTicker && FX_4DP.has(baseTicker)) return signedFixed(n, 4);
+  const abs  = Math.abs(n), sign = n > 0 ? "+" : "";
   if (abs >= 1000) return sign + n.toLocaleString(undefined, { maximumFractionDigits: 0 });
   if (abs >= 100)  return sign + n.toFixed(0);
-  return sign + n.toFixed(2);
+  return signedFixed(n, 2);
 }
 
-const FX_4DP = new Set(["GBPUSD=X", "GBPCNY=X"]);
 function fmtMcPrice(price, baseTicker) {
   if (price == null || isNaN(price)) return "—";
   if (baseTicker === "^TNX") return price.toFixed(2) + "%";
@@ -1033,6 +1031,7 @@ function MarketConditions({ marketData, extendedHours, phase, className = '', on
 function UpcomingEarnings({ portfolio, className = '' }) {
   /** @type {[Record<string, any>, Function]} */
   const [byTicker, setByTicker] = React.useState({});
+  const [load, setLoad] = React.useState(/** @type {'loading' | 'ready' | 'failed'} */ ('loading'));
   // Bucket the portfolio tickers into a stable join-string for the
   // deps array, so reordering / mutation doesn't trigger a refetch.
   //
@@ -1060,9 +1059,13 @@ function UpcomingEarnings({ portfolio, className = '' }) {
     const tickers = tickerJoin.split(',').filter(Boolean);
     if (tickers.length === 0) return undefined;
     let cancelled = false;
+    setLoad('loading');
     fetchFundamentals(tickers).then((data) => {
-      if (!cancelled && data && typeof data === 'object') setByTicker(data);
-    }).catch(() => { /* best effort — panel just stays empty */ });
+      if (cancelled) return;
+      const ok = !!data && typeof data === 'object';
+      if (ok) setByTicker(data);
+      setLoad(ok ? 'ready' : 'failed');
+    }).catch(() => { if (!cancelled) setLoad('failed'); });
     return () => { cancelled = true; };
   }, [tickerJoin]);
 
@@ -1111,7 +1114,8 @@ function UpcomingEarnings({ portfolio, className = '' }) {
       <h3 className="panel-title">UPCOMING EARNINGS</h3>
       <div className="earnings-list">
         {upcoming.length === 0 ? (
-          <div className="earnings-empty mono dim">No scheduled earnings.</div>
+          // "None" only once the answer says so: it stood for the seconds the dates were still loading (2026-12-22), and for a failed load.
+          <div className="earnings-empty mono dim">{!tickerJoin || load === 'ready' ? 'No scheduled earnings.' : load === 'failed' ? 'Earnings dates could not be loaded.' : 'Loading…'}</div>
         ) : upcoming.map(row => (
           <div key={row.ticker} className="earnings-row">
             <span className="earnings-ticker mono">

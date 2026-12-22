@@ -7,13 +7,17 @@
 // Basis, Market Value, Day Change ($ / %), Unrealized G/L ($ / %).
 import React from 'react';
 import { Modal } from '../board/modals.jsx';
-import { fmtMoney as fmtM, fmtPct as fmtPc, pctColor as pctClr, maskDigits } from '../app/formatters.js';
+import { fmtMoney as fmtM, fmtPct as fmtPc, pctColor as pctClr, gainColor, gainPctOf, maskDigits } from '../app/formatters.js';
 import { holdingsRowsToMatrix } from './holdings_export.js';
 import { TableExportButtons } from './table_export.jsx';
 
 // Company names (ticker → name), filled from the `load` answer: company_names.js.
 export { COMPANY_NAMES } from './company_names.js';
 import { COMPANY_NAMES } from './company_names.js';
+import { BOARD_STRATEGIES } from '../portfolio/board_strategies.js';
+
+/** The name under a row's symbol: the company's, or a strategy's own ("Quotes E"), which the company names do not hold. @param {string} t @param {Record<string, string>} names */
+export const rowName = (t, names) => names[t] || BOARD_STRATEGIES.find((s) => s.ticker === t)?.name || '--';
 
 /**
  * Flatten `metrics` into one row per holding (cash excluded). Each row
@@ -40,19 +44,25 @@ export function buildHoldingsRows(metrics, names = COMPANY_NAMES) {
         : 0;
       rows.push({
         ticker: p.ticker,
-        name: names[p.ticker] || '--',
+        name: rowName(p.ticker, names),
         exposure: total > 0 ? (mv / total) * 100 : 0,
         costBasis,
         marketValue: mv,
         dayChange: p.dayChange || 0,
         dayPct: p.dayPct || 0,
         unrlGL: mv - costBasis,
-        unrlPct: costBasis > 0 ? ((mv - costBasis) / costBasis) * 100 : 0,
+        unrlPct: gainPctOf(mv - costBasis, costBasis),
       });
     }
   }
   return rows;
 }
+
+/**
+ * What a cell sorts by: a gain with no percent (`gainPctOf`) goes last in either direction.
+ * @param {number | null | undefined} v @param {'asc'|'desc'} dir
+ */
+export const sortValue = (v, dir) => (v === null ? (dir === 'asc' ? Infinity : -Infinity) : v || 0);
 
 /**
  * Sort rows by a column key + direction. `ticker` / `name` sort
@@ -69,7 +79,7 @@ export function sortHoldingsRows(rows, key, dir) {
   return [...rows].sort((a, b) => {
     const av = /** @type {any} */ (a)[key], bv = /** @type {any} */ (b)[key];
     if (isText) return sign * String(av).localeCompare(String(bv));
-    return sign * ((av || 0) - (bv || 0));
+    return sign * (sortValue(av, dir) - sortValue(bv, dir)) || 0;
   });
 }
 
@@ -167,7 +177,7 @@ function HoldingsListModal({ metrics, hideValues, onTickerClick, onClose, fxPend
                     <div>{money(r.dayChange, { signed: true })}</div>
                     <div className="hl-sub">{fmtPc(r.dayPct)}</div>
                   </td>
-                  <td className="hl-right" style={{ color: pctClr(r.unrlPct) }}>
+                  <td className="hl-right" style={{ color: gainColor(r.unrlPct, r.unrlGL) }}>
                     <div>{money(r.unrlGL, { signed: true })}</div>
                     <div className="hl-sub">{fmtPc(r.unrlPct)}</div>
                   </td>

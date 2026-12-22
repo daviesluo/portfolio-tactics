@@ -9,7 +9,7 @@ import { Modal } from '../board/modals.jsx';
 import { usMarketHoursUtc, usSessionUtcMins, usOvernightRunning, isUsTradingDateStr, foreignSessionIsOpen } from '../prices/market_hours.js';
 import { fxToUSD, fxRateToUSD } from '../portfolio/fx.js';
 import { strategyMoney, strategyDayAnchor } from '../portfolio/board_strategies.js';
-import { fmtPrice as fmtPr, fmtPct as fmP, fmtMoney as fmtMo, fmtSharesFor as fmtShFor, pctColor as pcC, maskDigits, fmtDayMonth } from '../app/formatters.js';
+import { fmtPrice as fmtPr, fmtPct as fmP, fmtMoney as fmtMo, fmtSharesFor as fmtShFor, pctColor as pcC, gainColor, gainPctOf, pctInBrackets, maskDigits, fmtDayMonth } from '../app/formatters.js';
 import { RANGES, MODAL_RANGE_KEYS, modalRangeKey, windowSinceLastUsClose, windowBetweenLastTwoUsCloses, filterToLast24h, fillVenueSessionGrid, resampleToSlots } from './ytd.js';
 import { isCnFund as isCnFundT, isPvt as isPvtT, isDailyOnly as isDailyOnlyT, isStrategyHolding, hasOvernightSession, isRegularSessionOnly, isCrypto, venueSessionFor, tradingWeekOf, lastPriceRuns } from '../prices/ticker_class.js';
 import {
@@ -26,7 +26,7 @@ import { rangeStartMs } from '../prices/price_snapshots.js';
 import {
   SYMBOL_BY_CUR, NIGHT_BAR_INTERVAL_MS, TICKER_DISPLAY_NAMES, INDEX_PE_ALLOWED,
   crosshairFormatFor,
-  fmtTickerPrice,
+  fmtTickerPrice, axisDigits,
 } from './ticker_chart_helpers.js';
 import { useTickerFundamentals } from './use_ticker_fundamentals.js';
 import { useTickerChartData } from './use_ticker_chart_data.js';
@@ -530,6 +530,7 @@ export function TickerChartModal({ ticker, holding, marketData, extendedHours, p
     },
   });
   const { anchorClose, hasData, xOfIdx, yOf, yMin, yMax, ticksY, ticksX, chartXDenom } = geometry;
+  const priceDigits = isRatioRange ? null : axisDigits(ticksY, ticker, sym);
   const pctNow = (anchorClose && headerPrice) ? ((headerPrice - anchorClose) / anchorClose) * 100 : 0;
 
   // X for the right-margin overlay labels (VWAP / MA). Normally the far
@@ -629,7 +630,7 @@ export function TickerChartModal({ ticker, holding, marketData, extendedHours, p
     if (cYRectRef.current) cYRectRef.current.setAttribute('y', String(y - 9));
     if (cYTextRef.current) {
       cYTextRef.current.setAttribute('y', String(y));
-      cYTextRef.current.textContent = isRatioRange ? p.close.toFixed(2) : fmtTickerPrice(p.close, ticker, sym);
+      cYTextRef.current.textContent = isRatioRange ? p.close.toFixed(2) : fmtTickerPrice(p.close, ticker, sym, priceDigits);
     }
     if (cPctRectRef.current) {
       cPctRectRef.current.setAttribute('x', String(x + 6));
@@ -866,8 +867,8 @@ export function TickerChartModal({ ticker, holding, marketData, extendedHours, p
             const glUsd     = valueUsd - costUsd;
             // The same ratio in the holding's own currency while its rate is loading (`fx` NaN): it needs none.
             const glPct     = Number.isFinite(fx)
-              ? (costUsd > 0 ? (glUsd / costUsd) * 100 : 0)
-              : (holding.shares > 0 && holding.cost > 0 ? ((livePrice - holding.cost) / holding.cost) * 100 : 0);
+              ? gainPctOf(glUsd, costUsd)
+              : holding.shares > 0 ? gainPctOf(livePrice - holding.cost, holding.cost) : 0;
             // The book's total is the 1:1 book's while any rate is loading: no share until then.
             const portShare = !fxPending && portfolioTotalValue > 0 && Number.isFinite(valueUsd) ? (valueUsd / portfolioTotalValue) * 100 : null;
             // Mask raw shares + dollar amounts under the privacy toggle —
@@ -899,7 +900,7 @@ export function TickerChartModal({ ticker, holding, marketData, extendedHours, p
                     <span className="mono dim" style={{ fontSize: 10 }}> ({portShare.toFixed(2)}%)</span>
                   )}</span>}
                 <span className="mono dim">·</span>
-                <span className="mono dim">G/L <span className="mono" style={{ color: pcC(glPct) }}>{m(fmtMo(glUsd, { signed: true }))} ({fmP(glPct)})</span></span>
+                <span className="mono dim">G/L <span className="mono" style={{ color: gainColor(glPct, glUsd) }}>{m(fmtMo(glUsd, { signed: true }))}{pctInBrackets(glPct)}</span></span>
               </div>
             );
           })()}
@@ -939,7 +940,7 @@ export function TickerChartModal({ ticker, holding, marketData, extendedHours, p
                         stroke="var(--line-2)" strokeWidth="0.5" strokeDasharray="2,3" />
                   <text x={padL - 6} y={yOf(v).toFixed(1)} textAnchor="end" dominantBaseline="middle"
                         fontSize="9.5" fill="rgba(var(--chalk-rgb), 0.55)" fontFamily="var(--font-mono)">
-                    {isRatioRange ? v.toFixed(2) : fmtTickerPrice(v, ticker, sym)}
+                    {isRatioRange ? v.toFixed(2) : fmtTickerPrice(v, ticker, sym, priceDigits)}
                   </text>
                 </g>
               ))}

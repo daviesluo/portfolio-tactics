@@ -1,12 +1,28 @@
 // Pins for the pure ticker-chart helpers extracted from the modal.
 import { describe, it, expect } from 'vitest';
 import {
-  fmtTickerPrice, modalTtl, NIGHT_BAR_INTERVAL_MS, INDEX_PE_ALLOWED, TICKER_DISPLAY_NAMES,
+  fmtTickerPrice, axisDigits, modalTtl, NIGHT_BAR_INTERVAL_MS, INDEX_PE_ALLOWED, TICKER_DISPLAY_NAMES,
   crosshairFormatFor,
 } from './ticker_chart_helpers.js';
 import { RANGES, maFetchParamsFor } from './ytd.js';
 import { RANGE_TTL_MS } from '../prices/cache.js';
 import { RANGE_BUCKET_SECONDS } from '../prices/price_snapshots.js';
+
+describe('axisDigits — no two ticks of a price axis read the same', () => {
+  it('adds the decimals a narrow range needs', () => {
+    const ticks = [1.7205, 1.7210, 1.7215, 1.7220];
+    const d = axisDigits(ticks, 'a private slot', '£');
+    expect(ticks.map(v => fmtTickerPrice(v, 'a private slot', '£', d))).toEqual(['£1.7205', '£1.7210', '£1.7215', '£1.7220']);
+  });
+  it('leaves an axis alone when its usual labels already differ', () => {
+    expect(axisDigits([151, 152, 153], 'KO', '$')).toBe(null);
+    expect(axisDigits([7320, 7330], '^GSPC', '$')).toBe(null);
+  });
+  it('keeps an index without a currency sign and a yield with its percent', () => {
+    expect(fmtTickerPrice(17.0012, '^VIX', '$', 3)).toBe('17.001');
+    expect(fmtTickerPrice(4.2355, '^TNX', '$', 3)).toBe('4.236%');
+  });
+});
 
 describe('fmtTickerPrice', () => {
   it('renders ^TNX as a 2-dp percentage', () => {

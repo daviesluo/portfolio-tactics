@@ -11,8 +11,8 @@
 // column. Switching columns (or toggling direction) re-sorts both levels.
 import React from 'react';
 import { Modal } from '../board/modals.jsx';
-import { fmtMoney as fmtM, fmtPct as fmtPc, pctColor as pctClr, maskDigits } from '../app/formatters.js';
-import { COMPANY_NAMES, COLUMNS } from './holdings_list.jsx';
+import { fmtMoney as fmtM, fmtPct as fmtPc, pctColor as pctClr, gainColor, gainPctOf, maskDigits } from '../app/formatters.js';
+import { COMPANY_NAMES, COLUMNS, rowName, sortValue } from './holdings_list.jsx';
 import { sectorGroupsToMatrix } from './holdings_export.js';
 import { TableExportButtons } from './table_export.jsx';
 
@@ -43,14 +43,14 @@ export function buildSectorGroups(metrics, names = COMPANY_NAMES) {
         : 0;
       rows.push({
         ticker: p.ticker,
-        name: names[p.ticker] || '--',
+        name: rowName(p.ticker, names),
         exposure: total > 0 ? (mv / total) * 100 : 0,
         costBasis,
         marketValue: mv,
         dayChange: p.dayChange || 0,
         dayPct: p.dayPct || 0,
         unrlGL: mv - costBasis,
-        unrlPct: costBasis > 0 ? ((mv - costBasis) / costBasis) * 100 : 0,
+        unrlPct: gainPctOf(mv - costBasis, costBasis),
       });
     }
     if (rows.length === 0) continue; // skip empty / cash-only positions
@@ -73,7 +73,7 @@ export function buildSectorGroups(metrics, names = COMPANY_NAMES) {
         dayChange,
         dayPct: prevMV > 0 ? (dayChange / prevMV) * 100 : 0,
         unrlGL,
-        unrlPct: costBasis > 0 ? (unrlGL / costBasis) * 100 : 0,
+        unrlPct: gainPctOf(unrlGL, costBasis),
       },
       rows,
     });
@@ -95,11 +95,11 @@ export function buildSectorGroups(metrics, names = COMPANY_NAMES) {
 export function sortSectorGroups(groups, key, dir) {
   const sign = dir === 'asc' ? 1 : -1;
   const isText = key === 'ticker';
-  const groupVal = (/** @type {any} */ g) => isText ? `${g.label} ${g.subtitle}` : (g.agg[key] || 0);
-  const rowVal = (/** @type {any} */ r) => isText ? r.ticker : (r[key] || 0);
+  const groupVal = (/** @type {any} */ g) => isText ? `${g.label} ${g.subtitle}` : sortValue(g.agg[key], dir);
+  const rowVal = (/** @type {any} */ r) => isText ? r.ticker : sortValue(r[key], dir);
   const cmp = (/** @type {any} */ a, /** @type {any} */ b) => isText
     ? sign * String(a).localeCompare(String(b))
-    : sign * ((a || 0) - (b || 0));
+    : sign * (a - b) || 0;
   return [...groups]
     .map(g => ({ ...g, rows: [...g.rows].sort((a, b) => cmp(rowVal(a), rowVal(b))) }))
     .sort((a, b) => cmp(groupVal(a), groupVal(b)));
@@ -185,7 +185,7 @@ function SectorsListModal({ metrics, hideValues, onTickerClick, onClose, fxPendi
                       <div>{money(g.agg.dayChange, { signed: true })}</div>
                       <div className="hl-sub">{sectorPct(g.agg.dayPct)}</div>
                     </td>
-                    <td className="hl-right" style={{ color: fxPending ? undefined : pctClr(g.agg.unrlPct) }}>
+                    <td className="hl-right" style={{ color: fxPending ? undefined : gainColor(g.agg.unrlPct, g.agg.unrlGL) }}>
                       <div>{money(g.agg.unrlGL, { signed: true })}</div>
                       <div className="hl-sub">{sectorPct(g.agg.unrlPct)}</div>
                     </td>
@@ -205,7 +205,7 @@ function SectorsListModal({ metrics, hideValues, onTickerClick, onClose, fxPendi
                         <div>{money(r.dayChange, { signed: true })}</div>
                         <div className="hl-sub">{fmtPc(r.dayPct)}</div>
                       </td>
-                      <td className="hl-right" style={{ color: pctClr(r.unrlPct) }}>
+                      <td className="hl-right" style={{ color: gainColor(r.unrlPct, r.unrlGL) }}>
                         <div>{money(r.unrlGL, { signed: true })}</div>
                         <div className="hl-sub">{fmtPc(r.unrlPct)}</div>
                       </td>

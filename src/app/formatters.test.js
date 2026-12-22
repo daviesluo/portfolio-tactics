@@ -6,7 +6,7 @@
 // exactly — only that they carry no magnitude suffix.)
 
 import { describe, it, expect } from 'vitest';
-import { fmtDayMonth, fmtMoney, fmtMonth, fmtPct, fmtShares, fmtSharesFor, MONTHS, normalizeDecimalInput } from './formatters.js';
+import { fmtDayMonth, fmtMoney, fmtMonth, fmtPct, fmtShares, fmtSharesFor, gainColor, gainPctOf, MONTHS, normalizeDecimalInput, pctInBrackets, signedFixed } from './formatters.js';
 
 describe('fmtMoney — magnitude tiers', () => {
   it('>= $1T → trillions with a T suffix', () => {
@@ -193,5 +193,22 @@ describe('fmtDayMonth / fmtMonth — one month table for every date on the site'
       expect(fmtDayMonth(d, { locale: 'en-GB', timeZone: 'UTC' })).toBe(`15 ${MONTHS[m]}`);
       expect(fmtMonth(new Date(2026, m, 15))).toBe(MONTHS[m]);
     }
+  });
+});
+
+// 2026-12-22, the site check: with extended hours on, a market card read "-0.00 -0.00%" and a heat map tile "+0.00%" beside a card's
+// "0.00%". A change that rounds to zero carries no sign, anywhere.
+describe('a change that rounds to zero', () => {
+  it('has no sign', () => {
+    expect([fmtPct(-0.004), fmtPct(0.004), fmtPct(-0.4, { precision: 0 }), signedFixed(-0.00004, 4), signedFixed(0.00005, 4)]).toEqual(['0.00%', '0.00%', '0%', '0.0000', '+0.0001']);
+    expect([fmtPct(-0.006), fmtPct(1.5)]).toEqual(['-0.01%', '+1.50%']);
+  });
+});
+
+describe('gainPctOf — a gain over what was put in', () => {
+  it('has no percent with nothing left in, and nought on nothing', () => {
+    expect([gainPctOf(5, 50), gainPctOf(100, -20), gainPctOf(100, 0), gainPctOf(0, 0)]).toEqual([10, null, null, 0]);
+    expect([gainColor(null, 100), gainColor(null, -1), gainColor(0, 100)]).toEqual(['var(--gain)', 'var(--loss)', 'var(--chalk-dim)']);
+    expect([pctInBrackets(null), pctInBrackets(10)]).toEqual(['', ' (+10.00%)']);
   });
 });

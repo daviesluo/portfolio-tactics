@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { buildHoldingsRows, sortHoldingsRows, HoldingsListModal, COMPANY_NAMES } from './holdings_list.jsx';
+import { buildSectorGroups, sortSectorGroups } from './sectors_list.jsx';
 
 // metrics-shaped fixture: two positions, three holdings + cash.
 const METRICS = {
@@ -163,5 +164,31 @@ describe('HoldingsListModal — waits for the exchange rates (review batch 5)', 
     expect(cells).toEqual(['—', '—', '—', '—+5.00%', '—+20.00%']);
     expect(document.body.textContent).not.toContain('$6,000');
     expect(screen.getByLabelText('Copy table including header')).toBeDisabled();
+  });
+});
+
+// [•]-[•]-[•] the site check. A strategy that has paid out more than it was given has a negative cost: its gain has no percent, and
+// the lists wrote it in grey with "[•]%". Its row's name read "--". Made-up money: $-[•] of cost, $[•] of value, a gain of $[•].
+describe('a strategy with more taken out than put in', () => {
+  const m = { marketValue: 1080, positions: {
+    LB: { label: 'LB', players: [{ ticker: 'a private slot', strategy: true, shares: 100, cost: -0.2, fx: 1, marketValue: 80, dayChange: 0, dayPct: 0 }] },
+    CM: { label: 'CM', players: [{ ticker: 'KO', shares: 10, cost: 110, fx: 1, marketValue: 1000, dayChange: 0, dayPct: 0 }] },
+  } };
+  it('its gain has no percent, its name is the strategy\'s, and it sorts last by percent either way', () => {
+    const rows = buildHoldingsRows(/** @type {any} */ (m), {});
+    const b = /** @type {any} */ (rows.find((r) => r.ticker === 'a private slot'));
+    expect([b.unrlGL, b.unrlPct, b.name]).toEqual([100, null, 'a private slot']);
+    expect(sortHoldingsRows(rows, 'unrlPct', 'asc').map((r) => r.ticker)).toEqual(['KO', 'a private slot']);
+    expect(sortHoldingsRows(rows, 'unrlPct', 'desc').map((r) => r.ticker)).toEqual(['KO', 'a private slot']);
+    const g = buildSectorGroups(/** @type {any} */ (m), {});
+    expect(g.map((x) => [x.key, x.agg.unrlPct == null, x.rows[0].name])).toContainEqual(['LB', true, 'a private slot']);
+    expect(sortSectorGroups(g, 'unrlPct', 'asc').map((x) => x.key)).toEqual(['CM', 'LB']);
+  });
+  it('the list draws it in the gain\'s colour with a dash for its percent', () => {
+    render(<HoldingsListModal metrics={/** @type {any} */ (m)} hideValues={false} onClose={() => {}} onTickerClick={() => {}} />);
+    const cells = [...(screen.getByText('a private slot').closest('tr')?.querySelectorAll('td') ?? [])];
+    const last = /** @type {HTMLElement} */ (cells[cells.length - 1]);
+    expect(last.style.color).toBe('var(--gain)');
+    expect(last.textContent).toMatch(/\+\$100(\.00)?—$/);
   });
 });

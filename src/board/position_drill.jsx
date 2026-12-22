@@ -9,6 +9,7 @@ import {
   fmtPrice as fmtPri,
   fmtSharesFor as fmtShFor,
   pctColor as pctClo,
+  gainColor, gainPctOf, pctInBrackets,
   maskDigits,
 } from '../app/formatters.js';
 import { currencySymbol as curSym } from '../portfolio/fx.js';
@@ -45,7 +46,7 @@ function PositionDrillModal({ posKey, position, captainTicker, hotMoverTicker, f
           <div className="modal-meta mono">
             <span>{m(fmtMo(w(position.marketValue)))} Value</span>
             <span style={{ color: waiting ? undefined : pctClo(position.dayPct) }}>{m(fmtMo(w(position.dayChange), { signed: true }))} ({fmtPe(w(position.dayPct))}) today</span>
-            <span style={{ color: waiting ? undefined : pctClo(position.unrlPct) }}>{m(fmtMo(w(position.unrlGL), { signed: true }))} ({fmtPe(w(position.unrlPct))}) G/L</span>
+            <span style={{ color: waiting ? undefined : gainColor(position.unrlPct, position.unrlGL) }}>{m(fmtMo(w(position.unrlGL), { signed: true }))}{waiting ? ' (—)' : pctInBrackets(position.unrlPct)} G/L</span>
             <span className="dim">{position.players.length} {position.players.length === 1 ? "ticker" : "tickers"}</span>
           </div>
         </div>
@@ -101,7 +102,7 @@ function PlayerCard({ player, isCaptain, isHot, flash, onClick, onRemove, showRe
   // not loaded yet (it would be 1:1), so the dollar figures wait with a dash; the native ones stand.
   const sym = curSym(player.currency);
   const fx  = fxPending ? NaN : (player.fx ?? 1);
-  const unrlPct   = player.cost > 0 ? ((player.lastPrice - player.cost) / player.cost) * 100 : 0;
+  const unrlPct   = gainPctOf(player.lastPrice - player.cost, player.cost);
   const unrlGlUSD = player.shares * (player.lastPrice - player.cost) * fx;
   const costUSD   = player.shares * player.cost * fx;
   const m = (s) => hideValues ? maskDigits(s) : s;
@@ -147,7 +148,7 @@ function PlayerCard({ player, isCaptain, isHot, flash, onClick, onRemove, showRe
           })()
           : <div className="pc-row"><span className="dim">Value</span><span className="mono">{m(fmtMo(fxPending ? null : player.marketValue))}</span></div>}
         <div className="pc-row"><span className="dim">G/L</span>
-          <span className="mono" style={{ color: pctClo(unrlPct) }}>{m(fmtMo(unrlGlUSD, { signed: true }))} ({fmtPe(unrlPct)})</span>
+          <span className="mono" style={{ color: gainColor(unrlPct, player.lastPrice - player.cost) }}>{m(fmtMo(unrlGlUSD, { signed: true }))}{pctInBrackets(unrlPct)}</span>
         </div>
       </div>
       {showRemove && (

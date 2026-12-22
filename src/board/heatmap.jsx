@@ -1,7 +1,7 @@
 // Heatmap view — binary-split treemap of all holdings.
 // Tiles sized by USD market value; colour-coded by day % change.
 import React from 'react';
-import { displayTicker, pctIsFlat } from '../app/formatters.js';
+import { displayTicker, fmtPct, pctIsFlat } from '../app/formatters.js';
 
 // Re-exported so heatmap.test.js's existing import keeps working; the
 // helper itself now lives in formatters.js because the tactics board
@@ -457,7 +457,7 @@ function Heatmap({ metrics, extendedHours, onTileClick, fxPending = false }) {
               ? '—'
               : tw < 36
                 ? (tile.pct >= 0 ? '+' : '') + Math.round(tile.pct) + '%'
-                : (tile.pct >= 0 ? '+' : '') + tile.pct.toFixed(2) + '%';
+                : fmtPct(tile.pct);
 
             const showTicker = tw >= 22 && th >= 16;
             // Drop the pct threshold so medium-small tiles (BMNR / MCD

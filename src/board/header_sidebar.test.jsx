@@ -25,7 +25,7 @@ vi.mock('../charts/perf_chart.jsx', () => ({
   PerfPanel: () => null,
 }));
 
-import { Header, Sidebar, UpcomingEarnings, shortcutsHint } from './header_sidebar.jsx';
+import { Header, MarketConditions, Sidebar, UpcomingEarnings, shortcutsHint } from './header_sidebar.jsx';
 import { YtdStore } from '../prices/chart_store.js';
 import { CHARTS_UPDATED_EVENT, markRangeSettled } from '../prices/cache.js';
 
@@ -516,6 +516,39 @@ describe('UpcomingEarnings — only current board holdings', () => {
     expect(asked).toContain('NVDA');
     expect(asked).not.toContain('OLDCO');
     expect(asked).not.toContain('CASH');   // cash has no earnings
+  });
+});
+
+// 2026-12-22, the site check: the panel said "No scheduled earnings." for the seconds the dates took to load, and after a failed load.
+describe('UpcomingEarnings — while it loads and when it fails', () => {
+  const portfolio = /** @type {any} */ ({ holdings: { NVDA: { shares: 10, cost: 1 } }, positions: { ST: { role: 'FWD', tickers: ['NVDA'] } } });
+  it('says it is loading, then none, and that it failed when it did', async () => {
+    const { fetchFundamentals } = await import('../prices/yahoo_fetch.js');
+    /** @type {(v: any) => void} */ let answer = () => {};
+    vi.mocked(fetchFundamentals).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    render(<UpcomingEarnings portfolio={portfolio} />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('No scheduled earnings.')).not.toBeInTheDocument();
+    answer({ NVDA: {} });
+    expect(await screen.findByText('No scheduled earnings.')).toBeInTheDocument();
+    cleanup();
+    vi.mocked(fetchFundamentals).mockImplementationOnce(() => Promise.reject(new Error('down')));
+    render(<UpcomingEarnings portfolio={portfolio} />);
+    expect(await screen.findByText('Earnings dates could not be loaded.')).toBeInTheDocument();
+  });
+});
+
+// 2026-12-22, the site check: USD/CNY read "6.70" and "+0.00" beside GBP/CNY's four decimals and its own chart's; a change that rounds
+// to zero has no sign.
+describe('MarketConditions — digits', () => {
+  it('USD/CNY to four decimals like the other two pairs; SOX\'s nought unsigned', () => {
+    const q = (/** @type {number} */ lastPrice, /** @type {number} */ prevClose) => ({ lastPrice, prevClose, dayPct: (lastPrice / prevClose - 1) * 100 });
+    const { container } = render(<MarketConditions marketData={/** @type {any} */ ({ 'USDCNY=X': q(6.7012, 6.7), 'GBPCNY=X': q(8.95, 8.9), '^SOX': q(5000, 5000.0001) })}
+      extendedHours={false} phase="regular" onCardClick={() => {}} />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('6.7012');
+    expect(text).toContain('+0.0012');
+    expect(text).not.toMatch(/[-+]0\.00(?!\d)/);
   });
 });
 

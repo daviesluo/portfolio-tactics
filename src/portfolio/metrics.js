@@ -5,6 +5,7 @@
 // pull in fetch plumbing / market hours / Storage.
 
 import { fxRateToUSD } from './fx.js';
+import { gainPctOf } from '../app/formatters.js';
 import { isUsEquity, isEuroExchange, isCnFund, isCrypto, isIndex, isForex, lastPriceRuns } from '../prices/ticker_class.js';
 import { foreignSessionIsOpen, isForeignListing } from '../prices/market_hours.js';
 
@@ -254,7 +255,7 @@ export const computeMetrics = (portfolio, opts = {}) => {
       dayChange: dayDelta,
       dayPct: posPctBase > 0 ? (dayDelta / posPctBase) * 100 : 0,
       unrlGL: posMV - posCost,
-      unrlPct: posInvested > 0 ? ((posMV - posCost) / posInvested) * 100 : 0,
+      unrlPct: gainPctOf(posMV - posCost, posInvested),
       players,
     };
   }
@@ -265,7 +266,7 @@ export const computeMetrics = (portfolio, opts = {}) => {
     dayPct: pctBaseAll > 0 ? (dayChange / pctBaseAll) * 100 : 0,
     investedCost,
     unrlGL: marketValue - totalCost,
-    unrlPct: investedCost > 0 ? ((marketValue - totalCost) / investedCost) * 100 : 0,
+    unrlPct: gainPctOf(marketValue - totalCost, investedCost),
     tickerCount: countedTickers.size,
     positions: positionsOut,
     // Tickers whose native-currency → USD rate had to fall back to

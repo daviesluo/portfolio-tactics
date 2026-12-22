@@ -73,7 +73,7 @@ export function rangeKeyForWindow(window) {
  *   todayDate: string,
  *   nowMs?: number,
  * }} ctx
- * @returns {{pct: number, usd: number} | null}
+ * @returns {{pct: number | null, usd: number} | null}
  */
 export function holdingMoveOver(player, ctx) {
   if (!player || !ctx) return null;
@@ -93,7 +93,10 @@ export function holdingMoveOver(player, ctx) {
     // scoreboard over what a GBP position is worth in dollars.
     fxToUSD: () => (Number.isFinite(player.fx) ? player.fx : 1),
   });
-  if (!(basis > 0) || !Number.isFinite(value)) return null;
+  if (!Number.isFinite(value) || !Number.isFinite(basis)) return null;
+  // A strategy that has paid out more than was put in has no base to be a percentage of, and its gain is still a gain
+  // (formatters.js `gainPctOf`): it ranks in dollars alone.
+  if (!(basis > 0)) return player.strategy && value !== basis ? { pct: null, usd: value - basis } : null;
   return { pct: ((value - basis) / basis) * 100, usd: value - basis };
 }
 
@@ -166,7 +169,8 @@ export function moversPending(players, opts) {
  * cash, never a CN fund (its quote is a NAV published after its own
  * close — a real number about a different day), and only names that
  * actually moved, by the same `pctIsFlat` predicate the heat map uses
- * to paint a neutral tile. A name the heat map calls flat must not
+ * to paint a neutral tile. A move with no percentage (a strategy whose cost is
+ * nought or less) ranks in dollars alone. A name the heat map calls flat must not
  * simultaneously rank here.
  *
  * `moveOf` answers the window for one player, or null when it cannot
@@ -178,7 +182,7 @@ export function moversPending(players, opts) {
  * @param {{
  *   window: string,
  *   metric: 'pct'|'usd',
- *   moveOf?: ((player: any) => {pct: number, usd: number}|null) | null,
+ *   moveOf?: ((player: any) => {pct: number|null, usd: number}|null) | null,
  *   limit?: number,
  * }} opts
  * @returns {{winners: any[], losers: any[], scale: number, priced: number}}
@@ -191,7 +195,7 @@ export function rankMovers(players, opts) {
   for (const p of players || []) {
     if (!isRankable(p)) continue;
     const move = isToday ? dayMoveOf(p) : (moveOf ? moveOf(p) : null);
-    if (!move || pctIsFlat(move.pct)) continue;
+    if (!move || (move.pct == null ? metric !== 'usd' : pctIsFlat(move.pct))) continue;
     rows.push({ ...p, movePct: move.pct, moveUsd: move.usd });
   }
   const priced = rows.length;
