@@ -165,6 +165,15 @@ function Modal({ children, onClose, size = "md" }) {
     return releaseBodyLock;
   }, []);
 
+  // What had the focus as this opened (read while rendering: a field inside may take it before any effect runs) has it again once
+  // it closes, unless something else took it meanwhile: the close button goes with the modal, and the focus fell to the page's top,
+  // so the keyboard lost its place in the list (2026-12-22).
+  const [opener] = React.useState(() => document.activeElement);
+  React.useEffect(() => () => {
+    const now = document.activeElement;
+    if ((!now || now === document.body) && opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
+  }, [opener]);
+
   const downOnBackdrop = React.useRef(false);
   const backdropRef = React.useRef(/** @type {HTMLDivElement | null} */ (null));
 

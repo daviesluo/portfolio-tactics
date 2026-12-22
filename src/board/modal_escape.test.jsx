@@ -31,3 +31,33 @@ describe('Escape over stacked modals', () => {
     expect(queryByText('the list')).toBe(null);
   });
 });
+
+// The website check of 2026-12-22: a strategy's page closed by its ✕ (or by Escape) left the focus at the top of the document, so the
+// keyboard started again from the first button of the page instead of the row that had opened it.
+describe('the focus after a modal closes', () => {
+  function List() {
+    const [open, setOpen] = React.useState(false);
+    const [row, setRow] = React.useState(true);
+    return (
+      <>
+        {row && <button type="button" onClick={() => setOpen(true)}>row</button>}
+        {open && <Modal onClose={() => setOpen(false)}><button type="button" onClick={() => setOpen(false)}>close</button><input aria-label="field" autoFocus /><button type="button" onClick={() => { setRow(false); setOpen(false); }}>delete</button></Modal>}
+      </>
+    );
+  }
+  const openIt = (/** @type {ReturnType<typeof render>} */ r) => { const row = r.getByText('row'); row.focus(); fireEvent.click(row); return row; };
+
+  it('goes back to what opened it (counterfactual: the document)', () => {
+    const r = render(<List />);
+    const row = openIt(r);
+    expect(document.activeElement).toBe(r.getByLabelText('field'));   // a field inside takes it first
+    fireEvent.click(r.getByText('close'));
+    expect(document.activeElement).toBe(row);
+  });
+  it('stays where it is when what opened it is gone', () => {
+    const r = render(<List />);
+    openIt(r);
+    fireEvent.click(r.getByText('delete'));
+    expect(document.activeElement).toBe(document.body);
+  });
+});

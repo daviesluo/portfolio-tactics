@@ -58,6 +58,17 @@ describe('TransactionHistoryModal', () => {
     expect(screen.getAllByText('OLDCO')).toHaveLength(2);
   });
 
+  it('sorts from the keyboard as the other lists do (2026-12-22: its headers took no focus and no key)', async () => {
+    render(<TransactionHistoryModal holdings={HOLDINGS} marketData={MARKET} hideValues={false} onClose={vi.fn()} />);
+    const head = /** @type {HTMLElement} */ (document.querySelector('.txn-table th'));
+    head.focus();
+    expect(document.activeElement).toBe(head);
+    await userEvent.keyboard('{Enter}');
+    expect(head.textContent).toContain('▼');
+    await userEvent.keyboard(' ');
+    expect(head.textContent).toContain('▲');
+  });
+
   it('renders the EUR buy in its native symbol', () => {
     render(<TransactionHistoryModal holdings={HOLDINGS} marketData={MARKET} hideValues={false} onClose={vi.fn()} />);
     // 50 × €8 = €400.00 amount.

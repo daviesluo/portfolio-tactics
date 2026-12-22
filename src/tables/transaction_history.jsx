@@ -210,6 +210,9 @@ function TransactionHistoryModal({ holdings, marketData, hideValues, t212Orders 
                     key={c.id}
                     className={`hl-th ${c.align} hl-th-sortable`}
                     onClick={() => setSort(nextSortState(sort, c.id))}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSort(nextSortState(sort, c.id)); } }}
                     title="Sort descending, ascending, then back to newest first"
                   >
                     {c.label}
