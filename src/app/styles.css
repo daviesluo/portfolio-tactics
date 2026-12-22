@@ -665,6 +665,27 @@ body {
   .tp-table .tp-risks { min-width: 340px; }
 }
 
+/* The header on a computer: the scoreboard over the pitch's middle (70px left of the page's), and never under the badges and
+   buttons beside it, whatever they grow to ("EDIT MODE", the errors badge). It is in the row's flow: a wider right side
+   first pushes it left, up to the title; a narrower window tightens it; under 1301px, where the left column goes too, it has
+   a row of its own. Placed by `position: absolute` alone, the LIVE badge lay over UNREALIZED G/L below about 1,380px, and
+   with an error on the badge or EDIT on, at 1,400 (the website check of 2026-12-22). */
+@media (min-width: 761px) {
+  .header { flex-wrap: wrap; height: auto; min-height: 64px; gap: 8px 12px; }
+  .brand { flex: 1 0 auto; min-width: max-content; max-width: calc(50% - 432px); }
+  .scoreboard { position: static; transform: none; flex: none; }
+  .header-actions { margin-block: 6px; }   /* its room when the badges push it onto a row of its own */
+}
+@media (min-width: 761px) and (max-width: 1503px) {
+  .brand { max-width: calc(50% - 394px); }
+  .scoreboard { gap: 14px; padding: 10px 12px; }
+}
+@media (min-width: 761px) and (max-width: 1300px) {
+  .header { padding: 10px 24px; }
+  .brand { max-width: none; }
+  .scoreboard { order: 1; flex: 1 0 100%; justify-content: center; gap: 24px; }
+}
+
 /* ============= MAIN LAYOUT ============= */
 .main {
   flex: 1;
@@ -790,6 +811,7 @@ body {
 }
 .chip-inner { display: flex; flex-direction: column; gap: 1px; }
 .chip-label { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.pos-chip:has(> .chip-add) .chip-label { padding-right: 8px; }   /* the "+" sat over the day %'s last character */
 .chip-pos-code {
   font-family: var(--font-mono); font-size: 9px; font-weight: 700;
   letter-spacing: 0.18em; color: var(--chalk-dim);
@@ -1455,6 +1477,7 @@ body {
     border-left: 2px solid transparent;
     align-items: baseline;
   }
+  .txn-table .txn-row td:first-child { border-left: none; }   /* the stripe is the row's here, not its first cell's too */
   .txn-table .txn-row-buy  { border-left-color: var(--gain-dim); }
   .txn-table .txn-row-sell { border-left-color: var(--loss-dim); }
   .txn-table .txn-row-div  { border-left-color: var(--txn-div-dim); }
@@ -1601,7 +1624,8 @@ body {
      so when EDIT is at its idle min-width the spare px land on the
      pill, and when EDIT/Refresh grow with active labels the pill just
      shrinks back. */
-  .live-pill { min-width: 0; flex: 1; }
+  .live-pill { min-width: 0; flex: 1; padding-inline: 8px; }
+  .live-ago { letter-spacing: 0; white-space: nowrap; }   /* one line beside "EDIT MODE" too */
 
   /* Row 3: scoreboard — show as horizontal scrolling strip */
   .scoreboard {
