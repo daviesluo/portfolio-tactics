@@ -10,8 +10,8 @@
 //   401 Unauthorized
 //   429 Too Many Requests   { error: "locked" | "busy", lockoutUntil: number }   locked: this address, three wrong
 //           passwords; busy: the hour's budget of wrong passwords across addresses is spent, and this device has never
-//           signed in (`signIn` below)
-//   503 the lockout state could not be read or the attempt could not be counted: nothing was judged
+//           signed in, or every try left is out with a request still being judged (`signIn` below)
+//   503 the attempt could not be taken (nothing was judged) or a wrong one could not be counted
 //
 // POST /functions/v1/auth?action=viewer-token   Authorization: Bearer <CRON_SECRET>
 //   The operator's route (Davies, 2026-10-29: "以后每次页面改动等你都去网站实际验证"): a read-only token for checking
@@ -36,7 +36,9 @@
 // and write via the auto-injected SUPABASE_SERVICE_ROLE_KEY. Three wrong
 // passwords from the same IP triggers a 24h lockout. Beside it, since
 // 2026-11-21, `public.auth_wrong_minutes` counts wrong passwords across
-// addresses (migration 0360), and the form fails closed: see `signIn`.
+// addresses (migration 0360), and the form fails closed: see `signIn`. Since
+// 2026-12-23 `public.auth_takes` (0875) holds the attempts being judged, so
+// passwords sent together cannot pass the limits before they are counted.
 //
 // The token is HMAC-SHA256 over the payload with APP_AUTH_SECRET; format is
 // `<base64url(payload)>.<base64url(sig)>`. `data/index.ts` re-derives the
@@ -274,89 +276,94 @@ export async function isKnownDevice(token: unknown, secret = SECRET, now = Date.
   }
 }
 
-/** The address's lockout (unix ms, or null) and the hour's wrong passwords across unknown devices. */
-export type SignInState = { lockoutUntil: number | null; wrongHour: number };
-type BumpResult = { attempts_out: number; lockout_until_out: number | null; locked_out: boolean };
+/** How long a request waits, each time, when every try left is out with another one still being judged; then it is told. */
+export const HELD_WAITS_MS = [200, 400, 800];
+
+/** The answer to a take: `take` names it (null: taken the old way, which has none), or why there is none and until when. */
+export type Take = { go: true; take: number | null } | { go: false; why: "locked" | "spent" | "held"; until: number | null };
+/** A wrong password, counted. `wrongHour`: the hour's budget after it, null when this one is not in it. */
+export type Settled = { attempts: number; lockoutUntil: number | null; lockedOut: boolean; wrongHour: number | null };
+export type SignInStore = {
+  take: (ip: string, known: boolean) => Promise<Take | null>;
+  settleWrong: (ip: string, take: number | null, known: boolean) => Promise<Settled | null>;
+  giveBack: (ip: string, take: number | null) => Promise<boolean>;
+};
 
 /**
- * Both in one read (`auth_state`, migration 0360). Null when the state cannot be read: the caller then judges nothing.
- * A database from before that migration answers that it has no such function (404, PGRST202): then the lockout is read
- * from its table as before and the budget is 0, so this function and its migration may land in either order.
+ * The sign-in's state in the database (migration 0875), every call answering null (or false) when it could not be done.
+ *
+ * A database from before 0875 answers `auth_take` that it has no such function (404, PGRST202). Then the attempt goes the
+ * old way, on the functions of 0011 and 0360: read the state, judge, count. So this function and its migration may land in
+ * either order; a burst is held only from the moment both are there. The old way goes once 0875 has been live a while.
  */
-async function readState(ip: string): Promise<SignInState | null> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/auth_state`, {
-      method: "POST", headers: SB_HEADERS, body: JSON.stringify({ _ip: ip }), signal: AbortSignal.timeout(5_000),
-    });
-    if (res.ok) {
-      const rows = await res.json();
-      const row = Array.isArray(rows) ? rows[0] : rows;
-      if (!row || typeof row !== "object") return null;
-      return { lockoutUntil: row.lockout_until == null ? null : Number(row.lockout_until), wrongHour: Number(row.wrong_hour) || 0 };
-    }
-    const text = await res.text();
-    if (res.status !== 404 || !/PGRST202/.test(text)) return null;
-    const old = await fetch(`${SUPABASE_URL}/rest/v1/auth_attempts?ip=eq.${encodeURIComponent(ip)}&select=lockout_until`, {
-      headers: SB_HEADERS, signal: AbortSignal.timeout(5_000),
-    });
-    if (!old.ok) return null;
-    const rows = await old.json();
-    return { lockoutUntil: Array.isArray(rows) && rows[0] ? rows[0].lockout_until ?? null : null, wrongHour: 0 };
-  } catch {
-    return null;
-  }
+export function signInStore(o: { url: string; headers: Record<string, string>; fetch?: typeof fetch }): SignInStore {
+  const call = (path: string, init: RequestInit, ms = 5_000) =>
+    (o.fetch ?? fetch)(`${o.url}/rest/v1/${path}`, { headers: o.headers, signal: AbortSignal.timeout(ms), ...init });
+  const rpc = (name: string, args: Record<string, unknown>, ms?: number) =>
+    call(`rpc/${name}`, { method: "POST", body: JSON.stringify(args) }, ms);
+  // deno-lint-ignore no-explicit-any
+  const first = (rows: any) => (Array.isArray(rows) ? rows[0] : rows) ?? null;
+  const msOrNull = (v: unknown) => (v == null ? null : Number(v));
+
+  /** Before 0875: the lockout and the hour's budget in one read (`auth_state`), nothing taken. */
+  const takeOldWay = async (ip: string, known: boolean): Promise<Take | null> => {
+    const res = await rpc("auth_state", { _ip: ip });
+    if (!res.ok) { await res.body?.cancel(); return null; }
+    const row = first(await res.json());
+    if (!row || typeof row !== "object") return null;
+    const until = msOrNull(row.lockout_until);
+    if (until && until > Date.now()) return { go: false, why: "locked", until };
+    if (!known && (Number(row.wrong_hour) || 0) >= GLOBAL_WRONG_MAX) return { go: false, why: "spent", until: null };
+    return { go: true, take: null };
+  };
+
+  return {
+    take: async (ip, known) => {
+      try {
+        const res = await rpc("auth_take", { _ip: ip, _known: known, _max: MAX_ATTEMPTS, _budget: GLOBAL_WRONG_MAX });
+        if (!res.ok) return res.status === 404 && /PGRST202/.test(await res.text()) ? await takeOldWay(ip, known) : null;
+        const row = first(await res.json());
+        if (row?.outcome === "go") return Number.isSafeInteger(Number(row.take_id)) && row.take_id != null ? { go: true, take: Number(row.take_id) } : null;
+        if (row?.outcome === "locked" || row?.outcome === "spent" || row?.outcome === "held") return { go: false, why: row.outcome, until: msOrNull(row.until_ms) };
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    settleWrong: async (ip, take, known) => {
+      try {
+        const args = { _ip: ip, _max: MAX_ATTEMPTS, _lockout_ms: LOCKOUT_MS };
+        const res = take == null ? await rpc("bump_auth_attempt", args) : await rpc("auth_settle_wrong", { ...args, _take: take });
+        if (!res.ok) { await res.body?.cancel(); return null; }
+        const row = first(await res.json());
+        if (!row || typeof row !== "object") return null;
+        let wrongHour = msOrNull(row.wrong_hour_out);
+        if (take == null && !known) {
+          const spent = await rpc("auth_budget_bump", {}).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+          wrongHour = spent == null ? null : Number(spent);
+        }
+        return { attempts: Number(row.attempts_out) || 0, lockoutUntil: msOrNull(row.lockout_until_out), lockedOut: row.locked_out === true, wrongHour };
+      } catch {
+        return null;
+      }
+    },
+    giveBack: async (ip, take) => {
+      try {
+        const res = take == null
+          ? await call(`auth_attempts?ip=eq.${encodeURIComponent(ip)}`, { method: "DELETE" }, 2_000)
+          : await rpc("auth_give_back", { _ip: ip, _take: take }, 2_000);
+        await res.body?.cancel();
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
-// Atomic increment-or-lockout via the bump_auth_attempt SQL function. Doing
-// the read-modify-write in a single statement avoids the TOCTOU race that
-// Codex flagged: if two wrong-password requests for the same IP land at the
-// same time they each see the OTHER's increment, so the threshold can't
-// be undercounted by parallel traffic. Null when it could not be counted.
-async function bumpAttempt(ip: string): Promise<BumpResult | null> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/bump_auth_attempt`, {
-      method: "POST",
-      headers: SB_HEADERS,
-      body: JSON.stringify({ _ip: ip, _max: MAX_ATTEMPTS, _lockout_ms: LOCKOUT_MS }),
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (!res.ok) return null;
-    const rows = (await res.json()) as BumpResult[];
-    return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-  } catch {
-    return null;
-  }
-}
-
-/** One more wrong password in the hour's budget; the hour's count after it, or null when it could not be counted. */
-async function bumpBudget(): Promise<number | null> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/auth_budget_bump`, {
-      method: "POST", headers: SB_HEADERS, body: "{}", signal: AbortSignal.timeout(5_000),
-    });
-    if (!res.ok) return null;
-    const n = Number(await res.json());
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-async function clearAttempts(ip: string): Promise<void> {
-  await fetch(`${SUPABASE_URL}/rest/v1/auth_attempts?ip=eq.${encodeURIComponent(ip)}`, {
-    method: "DELETE",
-    headers: SB_HEADERS,
-    signal: AbortSignal.timeout(5_000),
-  });
-}
-
-export type SignInDeps = {
+export type SignInDeps = SignInStore & {
   env: { adminPwd: string; roPwd: string; secret: string };
   now: () => number;
-  state: (ip: string) => Promise<SignInState | null>;
-  bump: (ip: string) => Promise<BumpResult | null>;
-  bumpBudget: () => Promise<number | null>;
-  clear: (ip: string) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   report: (kind: string, o: { message?: string; context?: unknown }) => Promise<void>;
 };
@@ -364,63 +371,73 @@ export type SignInDeps = {
 /**
  * The password form (POST, `{ password, device? }`), with everything outside it injected so its order is pinned:
  *
- *   1. the state, this address's lockout and the hour's budget. UNREADABLE: 503, and nothing is judged. Until
- *      2026-11-21 an unreadable lockout read as "not locked" and an uncountable wrong password as "attempt 0 of 3", so
- *      while the database answered errors the only limit left was the half-second wait, which runs in parallel;
- *   2. locked out: 429 with when it ends, as before;
- *   3. the budget (`GLOBAL_WRONG_MAX`), for a device that cannot prove it has signed in before: spent, 429 `busy` with
- *      a time to try again, the password neither judged nor counted;
- *   4. the password, both compares in constant time. Right: the address's count is cleared and the answer carries the
- *      app's token, the site's, and a proof for a device that had none;
- *   5. wrong: the wait, then the address's count. UNCOUNTABLE: 503. An unknown device's also goes into the budget,
- *      and the one that spends it is said in the errors box.
+ *   1. the attempt is TAKEN, in one call that reads and writes under a lock (`auth_take`, 0875), before the password is
+ *      looked at: an address has no more attempts out at once than it has wrong passwords left, and devices that have never
+ *      signed in no more than the hour's budget has. Until 2026-12-23 the state was read first and the attempt counted
+ *      last, so 50 guesses sent together were all compared. UNANSWERED: 503, and nothing is judged;
+ *   2. no take: locked out, 429 with when it ends; the budget (`GLOBAL_WRONG_MAX`) spent, for a device that cannot prove it
+ *      has signed in before, 429 `busy`. Held (the tries left are out with requests still being judged: other tabs, others
+ *      behind the address, a burst) is asked again for a second or so, and is then `busy` too, for a minute at most;
+ *   3. the password, both compares in constant time. Right: the take is given back and the address's count cleared, and the
+ *      answer carries the app's token, the site's, and a proof for a device that had none. A give-back that fails twice does
+ *      not hold the answer: the take is no count, so it can never lock the address, and it lapses by itself in a minute;
+ *   4. wrong: the take becomes a count, at once, then the wait. UNCOUNTABLE: 503. An unknown device's also goes into the
+ *      budget, and the one that spends it is said in the errors box.
  */
 export async function signIn(req: Request, d: SignInDeps): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!d.env.secret || !d.env.adminPwd || !d.env.roPwd) return { status: 500, body: { error: "auth not configured" } };
   const ip = clientIp(req);
-  const state = await d.state(ip);
-  if (!state) return { status: 503, body: { error: "unavailable" } };
-  const now = d.now();
-  if (state.lockoutUntil && state.lockoutUntil > now) return { status: 429, body: { error: "locked", lockoutUntil: state.lockoutUntil } };
-
+  // The body first: whether the budget holds this device is part of the take. One that is not JSON holds no password.
   let body: { password?: unknown; device?: unknown };
   try { body = await req.json(); } catch { return { status: 400, body: { error: "bad json" } }; }
   const pw = (body?.password ?? "").toString();
-  const known = await isKnownDevice(body?.device, d.env.secret, now);
-  if (!known && state.wrongHour >= GLOBAL_WRONG_MAX) {
-    return { status: 429, body: { error: "busy", lockoutUntil: now + BUSY_RETRY_MS } };
+  const known = await isKnownDevice(body?.device, d.env.secret, d.now());
+
+  let taken = await d.take(ip, known);
+  for (const ms of HELD_WAITS_MS) {
+    if (!taken || taken.go || taken.why !== "held") break;
+    await d.wait(ms);
+    taken = await d.take(ip, known);
   }
+  if (!taken) return { status: 503, body: { error: "unavailable" } };
+  const now = d.now();
+  if (!taken.go) {
+    return taken.why === "locked"
+      ? { status: 429, body: { error: "locked", lockoutUntil: taken.until ?? now + LOCKOUT_MS } }
+      : { status: 429, body: { error: "busy", lockoutUntil: taken.until ?? now + BUSY_RETRY_MS } };
+  }
+  const { take } = taken;
 
   // Both compares always run: which password a guess was nearer to is not for the clock to say.
   const isAdmin = constantTimeEqual(pw, d.env.adminPwd), isRo = constantTimeEqual(pw, d.env.roPwd);
   const role: "admin" | "ro" | null = isAdmin ? "admin" : isRo ? "ro" : null;
   if (role) {
-    // Successful login — wipe any failed-attempt counter for this IP.
-    d.clear(ip).catch(() => {});
+    // Waited for, since the runtime may stop a function that has answered; sent again once, then left to lapse.
+    if (!(await d.giveBack(ip, take)) && !(await d.giveBack(ip, take))) {
+      d.report("auth.give_back", { message: "a right password's attempt could not be given back: it lapses in a minute" }).catch(() => {});
+    }
     // The app's token and, beside it, the site's session for the gate (`site`), of one expiry.
     const { token, site } = await tokensFor(role, TOKEN_TTL_MS, d.env.secret);
     return { status: 200, body: { token, site, role, ...(known ? {} : { device: await makeDeviceToken(d.env.secret, now) }) } };
   }
 
-  // Wrong password → atomic increment via SQL function. Also pause ~500 ms before responding: the throughput of a
-  // guessing run is what slows it, and a real user typing a wrong password notices nothing. `WRONG_PASSWORD_DELAY_MS`
-  // is pinned so a regression to 0 cannot quietly reopen that window.
+  // Wrong. Counted BEFORE the wait, so a caller who hangs up during it is counted all the same. A take is counted once
+  // however often it is settled, so an unanswered call is sent again; the old way's count is not, and is not.
+  let settled = await d.settleWrong(ip, take, known);
+  if (!settled && take != null) settled = await d.settleWrong(ip, take, known);
+  // Then ~500 ms before responding: the throughput of a guessing run is what slows it, and a real user typing a wrong
+  // password notices nothing. `WRONG_PASSWORD_DELAY_MS` is pinned so a regression to 0 cannot quietly reopen that window.
   await d.wait(WRONG_PASSWORD_DELAY_MS);
-  const result = await d.bump(ip);
-  if (!result) return { status: 503, body: { error: "unavailable" } };
-  if (!known) {
-    const spent = await d.bumpBudget().catch(() => null);
-    if (spent === GLOBAL_WRONG_MAX) {
-      await d.report("auth.budget", {
-        message: `${spent} wrong passwords in an hour from addresses that have never signed in: sign-in is refused to such addresses until the hour's count falls`,
-      }).catch(() => {});
-    }
+  if (!settled) return { status: 503, body: { error: "unavailable" } };
+  if (settled.wrongHour === GLOBAL_WRONG_MAX) {
+    await d.report("auth.budget", {
+      message: `${settled.wrongHour} wrong passwords in an hour from addresses that have never signed in: sign-in is refused to such addresses until the hour's count falls`,
+    }).catch(() => {});
   }
-  if (result.locked_out) {
-    return { status: 429, body: { error: "locked", lockoutUntil: result.lockout_until_out ?? now + LOCKOUT_MS } };
+  if (settled.lockedOut) {
+    return { status: 429, body: { error: "locked", lockoutUntil: settled.lockoutUntil ?? now + LOCKOUT_MS } };
   }
-  const attempts = result.attempts_out ?? 0;
-  return { status: 401, body: { error: "invalid", attempts, attemptsLeft: Math.max(0, MAX_ATTEMPTS - attempts) } };
+  return { status: 401, body: { error: "invalid", attempts: settled.attempts, attemptsLeft: Math.max(0, MAX_ATTEMPTS - settled.attempts) } };
 }
 
 // Guarded so tests can import the helpers above without spinning up
@@ -443,7 +460,7 @@ if (import.meta.main) Deno.serve(async (req: Request) => {
     const out = await signIn(req, {
       env: { adminPwd: ADMIN_PWD, roPwd: RO_PWD, secret: SECRET },
       now: () => Date.now(),
-      state: readState, bump: bumpAttempt, bumpBudget, clear: clearAttempts,
+      ...signInStore({ url: SUPABASE_URL, headers: SB_HEADERS }),
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
       report: reportServerError,
     });
