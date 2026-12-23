@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isWeekendDeadZone, usMarketPhase, usClockPhase, isUsMarketHoliday, isUsTradingDateStr,
   LONDON_SLOT_HOURS, londonHourUtcMs, usCloseUtcMs, fourHourSlots,
-  lseIsOpen, euroExchangeIsOpen, foreignSessionIsOpen,
+  lseIsOpen, euroExchangeIsOpen, foreignSessionIsOpen, isLseHolidayYmd, isLseHalfDayYmd, isEuroHolidayYmd,
   usMarketHoursUtc, usCloseOnUtc, isUsCloseStamp, usSessionUtcMins, usOvernightRunning, isUsEarlyClose,
   usDaySession, ukTzAbbr, US_SESSION_TABLE,
 } from './market_hours.js';
@@ -502,5 +502,70 @@ describe('the holidays ahead render closed, and the DST weeks keep their hours',
     // From 2026-11-02 both on standard time: 21:00.
     expect(usMarketHoursUtc(utc('2026-11-02T15:00:00Z'))).toMatchObject({ closeHh: 21, edt: false });
     expect(usMarketPhase(utc('2026-11-02T14:29:00Z'))).toBe('premarket');
+  });
+});
+
+// FOREIGN-HOLIDAYS (2026-12-23): a bank holiday read OPEN on the clock and the weekday, so the board showed the last
+// session's move as an extended-hours number: the weekend bug of 2026-09-20 on every holiday. 11:01 UTC is inside both
+// windows in winter (11:01 London, 12:01 Paris) and in summer (12:01, 13:01).
+describe('lseIsOpen / euroExchangeIsOpen — a shut exchange on a public holiday', () => {
+  const at = (ymd, hm = '11:01') => new Date(`${ymd}T${hm}:00Z`);
+
+  it('London is shut on Christmas Day, the Boxing Day Monday and New Year\'s Day, open on the days between', () => {
+    expect(lseIsOpen(at('2026-12-25'))).toBe(false);   // Friday
+    expect(lseIsOpen(at('2026-12-28'))).toBe(false);   // Monday, for Saturday's Boxing Day
+    expect(lseIsOpen(at('2027-01-01'))).toBe(false);
+    expect(lseIsOpen(at('2026-12-29'))).toBe(true);
+    expect(lseIsOpen(at('2026-12-30'))).toBe(true);
+  });
+
+  it('London closes at 12:30 on the last trading day before Christmas and the last of the year', () => {
+    for (const day of ['2026-12-24', '2026-12-31']) {
+      expect(lseIsOpen(at(day, '12:29'))).toBe(true);
+      expect(lseIsOpen(at(day, '12:30'))).toBe(false);
+      expect(lseIsOpen(at(day, '15:00'))).toBe(false);
+    }
+    expect(lseIsOpen(at('2026-12-23', '15:00'))).toBe(true);
+    // 2022: the 24th and the 31st were Saturdays, so the half days were the Fridays before.
+    expect(isLseHalfDayYmd(2022, 12, 23)).toBe(true);
+    expect(isLseHalfDayYmd(2022, 12, 30)).toBe(true);
+    expect(isLseHalfDayYmd(2022, 12, 22)).toBe(false);
+  });
+
+  it('knows England\'s bank holidays as published for 2026 and 2027, and no other weekday', () => {
+    const published = {
+      2026: ['1-1', '4-3', '4-6', '5-4', '5-25', '8-31', '12-25', '12-28'],
+      2027: ['1-1', '3-26', '3-29', '5-3', '5-31', '8-30', '12-27', '12-28'],
+    };
+    for (const [y, days] of Object.entries(published)) {
+      const found = [];
+      for (let t = Date.UTC(+y, 0, 1); t < Date.UTC(+y + 1, 0, 1); t += 86400e3) {
+        const x = new Date(t);
+        if (isLseHolidayYmd(+y, x.getUTCMonth() + 1, x.getUTCDate())) found.push(`${x.getUTCMonth() + 1}-${x.getUTCDate()}`);
+      }
+      expect(found).toEqual(days);
+    }
+    // A weekend New Year's Day and a weekend Christmas move to the weekdays after.
+    expect(isLseHolidayYmd(2028, 1, 3)).toBe(true);      // 1 January 2028 is a Saturday
+    expect(isLseHolidayYmd(2033, 12, 26)).toBe(true);    // 25 December 2033 is a Sunday
+    expect(isLseHolidayYmd(2033, 12, 27)).toBe(true);
+  });
+
+  it('every euro venue is shut on the six shared days, and a German one on 24 and 31 December', () => {
+    for (const day of ['2026-12-25', '2027-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2028-12-26']) {
+      expect(euroExchangeIsOpen(at(day))).toBe(false);
+    }
+    expect(euroExchangeIsOpen(at('2026-12-24'), 'MC.PA')).toBe(true);     // Paris trades a short day
+    expect(euroExchangeIsOpen(at('2026-12-24'), 'MBG.SG')).toBe(false);
+    expect(euroExchangeIsOpen(at('2026-12-31'), 'SAP.DE')).toBe(false);
+    expect(euroExchangeIsOpen(at('2026-12-30'), 'SAP.DE')).toBe(true);
+    expect(isEuroHolidayYmd(2026, 5, 25)).toBe(false);                    // Whit Monday: not shared, not modelled
+  });
+
+  it('carries through to foreignSessionIsOpen, the gate the board and the chart read', () => {
+    expect(foreignSessionIsOpen('VUSA.L', at('2026-12-28'))).toBe(false);
+    expect(foreignSessionIsOpen('MBG.SG', at('2026-12-24'))).toBe(false);
+    expect(foreignSessionIsOpen('VUSA.L', at('2026-12-29'))).toBe(true);
+    expect(foreignSessionIsOpen('MBG.SG', at('2026-12-29'))).toBe(true);
   });
 });

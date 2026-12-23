@@ -505,17 +505,60 @@ const isWeekendName = (wd) => wd === 'Sat' || wd === 'Sun';
 // LSE is actually open (i.e. during US pre-market, where LSE has been
 // trading for ~1-6h and is genuinely moving).
 //
-// UK public holidays are still not modelled. Unlike the weekend they need
-// a per-country calendar, and marking a real trading day shut is the more
-// expensive error — it would blank a moving row.
+// UK public holidays (FOREIGN-HOLIDAYS, 2026-12-23): modelled by rule since the audit of that day. Until then the
+// gate read the clock and the weekday alone, so on a bank holiday it answered OPEN and computeMetrics handed the board
+// the previous session's move as an extended-hours number, the weekend bug again on Christmas Day, Boxing Day's
+// Monday, Good Friday, Easter Monday and the three Monday bank holidays (on Easter Monday and those Mondays New York
+// trades, so the stale move sat on the board through the US pre-market). `lseHolidaySetFor` is England and Wales'
+// standing bank holidays; a one-off (a coronation, a jubilee, a moved May Day) is still not modelled and reads open,
+// the old behaviour. The last trading day before Christmas and the last of the year close at 12:30.
+const _ymdFmt = new Map();
+/** The calendar [y, m, d] (m, d 1-based) of `now` in `timeZone`. */
+function ymdIn(now, timeZone) {
+  let fmt = _ymdFmt.get(timeZone);
+  if (!fmt) { fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }); _ymdFmt.set(timeZone, fmt); }
+  const [y, m, d] = fmt.format(now).split("-").map((n) => parseInt(n, 10));
+  return [y, m, d];
+}
+/** `M-D` of Good Friday and Easter Monday of year y. */
+function easterClosures(y) {
+  const e = easterSunday(y);
+  return [-2, 1].map((off) => { const x = new Date(Date.UTC(y, e.month - 1, e.day + off)); return `${x.getUTCMonth() + 1}-${x.getUTCDate()}`; });
+}
+const _lseHolidayCache = new Map();
+function lseHolidaySetFor(y) {
+  const set = new Set(easterClosures(y));
+  const ny = dowUTC(y, 1, 1);
+  set.add(`1-${ny === 6 ? 3 : ny === 0 ? 2 : 1}`);            // New Year's Day, or the Monday after a weekend one
+  set.add(`5-${nthWeekday(y, 5, 1, 1)}`);                     // Early May, the first Monday
+  set.add(`5-${nthWeekday(y, 5, 1, -1)}`);                    // Spring, the last Monday of May
+  set.add(`8-${nthWeekday(y, 8, 1, -1)}`);                    // Summer, the last Monday of August
+  const xmas = dowUTC(y, 12, 25);                             // Christmas Day and Boxing Day, each moved off a weekend
+  for (const d of xmas === 5 ? [25, 28] : xmas === 6 ? [27, 28] : xmas === 0 ? [26, 27] : [25, 26]) set.add(`12-${d}`);
+  return set;
+}
+/** Is the London-calendar `y-m-d` a full-day closure of the London Stock Exchange (a weekend aside)? */
+export function isLseHolidayYmd(y, m, d) {
+  let set = _lseHolidayCache.get(y);
+  if (!set) { set = lseHolidaySetFor(y); _lseHolidayCache.set(y, set); }
+  return set.has(`${m}-${d}`);
+}
+/** Does London close at 12:30 on `y-12-d`: the last trading day before Christmas, and the last of the year? */
+export function isLseHalfDayYmd(y, m, d) {
+  if (m !== 12) return false;
+  const lastTradingOnOrBefore = (day) => { let x = day; while (x > 0 && ([0, 6].includes(dowUTC(y, 12, x)) || isLseHolidayYmd(y, 12, x))) x--; return x; };
+  return d === lastTradingOnOrBefore(24) || d === lastTradingOnOrBefore(31);
+}
 export function lseIsOpen(now = new Date()) {
   const parts = londonTimeParts(now);
   if (isWeekendName(parts.wd)) return false;
   const hh = parseInt(parts.hh, 10);
   const mm = parseInt(parts.mm, 10);
   if (!isFinite(hh) || !isFinite(mm)) return false;
+  const [y, m, d] = ymdIn(now, "Europe/London");
+  if (isLseHolidayYmd(y, m, d)) return false;
   const mins = hh * 60 + mm;
-  return mins >= 8 * 60 && mins < 16 * 60 + 30;
+  return mins >= 8 * 60 && mins < (isLseHalfDayYmd(y, m, d) ? 12 * 60 + 30 : 16 * 60 + 30);
 }
 
 // Returns { hh, mm, ss } of Europe/Paris (Central European Time, CET/CEST
@@ -561,14 +604,28 @@ export function centralEuropeTimeParts(now = new Date()) {
 // the recorder showed its price last moved at 21:05 London on the Friday
 // and unchanged at 2.804 for the 28 hours since.
 //
-// European public holidays are still not modelled — they need a per-venue
-// calendar, and blanking a real trading day is the worse error.
-export function euroExchangeIsOpen(now = new Date()) {
+// European public holidays (FOREIGN-HOLIDAYS, 2026-12-23): the six days every venue of `isEuroExchange` is shut
+// (the TARGET closing days: New Year's Day, Good Friday, Easter Monday, 1 May, 25 and 26 December), and for a German
+// listing 24 and 31 December too, when Xetra, Frankfurt and the regional floors do not trade. Until then a holiday
+// read OPEN and the board showed the previous session's move as an extended-hours number, as on a weekend. A venue's
+// own further holidays (Whit Monday in Frankfurt, 15 August in Milan, Helsinki's and Vienna's) are still not
+// modelled and read open, the old behaviour: only a day that is certainly shut is marked shut.
+const GERMAN_VENUE = /\.(DE|F|SG|BE|DU|HM|HA|MU)$/i;
+/** Is the Central-European-calendar `y-m-d` a day `ticker`'s exchange is shut all day (a weekend aside)? */
+export function isEuroHolidayYmd(y, m, d, ticker = '') {
+  const md = `${m}-${d}`;
+  if (md === '1-1' || md === '5-1' || md === '12-25' || md === '12-26') return true;
+  if (easterClosures(y).includes(md)) return true;
+  return (md === '12-24' || md === '12-31') && GERMAN_VENUE.test(ticker || '');
+}
+export function euroExchangeIsOpen(now = new Date(), ticker = '') {
   const parts = centralEuropeTimeParts(now);
   if (isWeekendName(parts.wd)) return false;
   const hh = parseInt(parts.hh, 10);
   const mm = parseInt(parts.mm, 10);
   if (!isFinite(hh) || !isFinite(mm)) return false;
+  const [y, m, d] = ymdIn(now, "Europe/Paris");
+  if (isEuroHolidayYmd(y, m, d, ticker)) return false;
   const mins = hh * 60 + mm;
   return mins >= 9 * 60 && mins < 17 * 60 + 30;
 }
@@ -597,7 +654,7 @@ export function euroExchangeIsOpen(now = new Date()) {
 export function foreignSessionIsOpen(ticker, now = new Date()) {
   if (typeof ticker !== 'string' || !ticker) return false;
   if (/\.L$/i.test(ticker)) return lseIsOpen(now);
-  if (isEuroExchange(ticker)) return euroExchangeIsOpen(now);
+  if (isEuroExchange(ticker)) return euroExchangeIsOpen(now, ticker);
   return false;
 }
 
