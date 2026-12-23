@@ -16,7 +16,7 @@ import {
   clearProxyBackoff,
   mapWithConcurrency,
 } from './proxy_chain.js';
-import { isUsEquity, hasOvernightSession } from './ticker_class.js';
+import { isUsEquity, hasOvernightSession, isStrategyHolding } from './ticker_class.js';
 import { usDaySession } from './market_hours.js';
 import { SB_URL, SB_ANON } from '../app/supabase_config.js';
 import { getAppToken } from '../app/auth.js';
@@ -172,6 +172,7 @@ function parseOneYahooChart(res, symbol, proxyIdx) {
 // moment a winner lands so they don't keep burning the proxies' rate
 // limits in the background.
 async function fetchOneYahooChart(symbol, { skipIfAllDead = false } = {}) {
+  if (isStrategyHolding(symbol)) return null;   // listed nowhere: no public proxy is asked for it, nor told its name
   const nonce = Date.now();
   // 5m/1d, NOT 1d/5d. Daily candles carry no pre/post bars, so the
   // ext-hours price can't be recovered from them (and `meta` no longer

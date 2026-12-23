@@ -19,6 +19,7 @@ import {
   mapWithConcurrency,
 } from './proxy_chain.js';
 import { usCloseOnUtc } from './market_hours.js';
+import { isStrategyHolding } from './ticker_class.js';
 import { EDGE_PRICES_URL, EDGE_ANON_KEY } from './yahoo_fetch.js';
 import { getAppToken } from '../app/auth.js';
 
@@ -185,6 +186,8 @@ async function fetchCnFundHistoryViaProxy(code, range, { skipIfAllDead = false }
 // Tries proxies in randomised order to spread load across them on bursty
 // multi-ticker calls. Returns [{date,close}, …] or null on total failure.
 export async function fetchHistorical(symbol, range = "ytd", interval = "1d", includePrePost = false, { skipIfAllDead = false } = {}) {
+  // A board strategy (a private slot) is listed nowhere: no public proxy is asked for it, nor told its name.
+  if (isStrategyHolding(symbol)) return null;
   const nonce = Date.now();
   const ipp = includePrePost ? "&includePrePost=true" : "";
   const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}${ipp}&_=${nonce}`;

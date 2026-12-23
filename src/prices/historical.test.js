@@ -86,6 +86,29 @@ describe('fetchHistorical — proxies answering 200 with a non-Yahoo body get be
   });
 });
 
+// 2026-12-23: with the chart function timing out, the board asked every public proxy for a private slot and a private slot.
+describe("fetchHistorical — a board strategy's name never leaves for a public proxy", () => {
+  it('answers null without one request, and still asks for a listed ticker', async () => {
+    const { fetchHistorical } = await import('./historical.js');
+    const { clearProxyBackoff } = await import('./proxy_chain.js');
+    const { BOARD_STRATEGIES } = await import('../portfolio/board_strategies.js');
+    clearProxyBackoff();
+    const origFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = /** @type {any} */ (async () => { calls++; return { ok: false, status: 500, json: async () => ({}) }; });
+    try {
+      expect(BOARD_STRATEGIES.length).toBeGreaterThan(0);
+      for (const s of BOARD_STRATEGIES) expect(await fetchHistorical(s.ticker, '1mo', '15m')).toBe(null);
+      expect(calls).toBe(0);
+      await fetchHistorical('NVDA', '1mo', '15m');
+      expect(calls).toBeGreaterThan(0);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearProxyBackoff();
+    }
+  });
+});
+
 // Codex #201 P2 (see yahoo_fetch.test.js for the quote-path twin): the
 // proxy race's cleanup() aborts every loser the instant a winner lands,
 // and that abort must not be mistaken for a genuine timeout/network
