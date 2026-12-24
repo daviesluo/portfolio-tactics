@@ -37,6 +37,8 @@
 // — before the open, in the session, after the close, a weekend — with
 // extended hours off and on, on both tabs, and at three on the early close
 // of [•]-[•]-[•] (in the session, after [•]:[•] ET, after [•]:[•] ET).
+// A third (YEAR_TURN) drives YTD, on both tabs, over New Year: it counts from the [•] December close. The main matrix's bars
+// hold none of the year before, so its YTD is the window that starts at the year's first bar, as for a listing of this year.
 //
 // A hard gate since [•]-[•]-[•] (bin/gates.sh's; on GitHub too until CI-TRIM, [•]-[•]-[•]). Its clock is
 // pinned below, so it gives the same answer at any hour, and it refuses an
@@ -713,6 +715,150 @@ async function runSessions(browser) {
   return { failures, cases: rows.length };
 }
 
+// ---- New Year: YTD from the [•] December close ----------------------------------
+//
+// Davies ([•]-[•]-[•]): YTD counts from last year's [•] December close, all year. Until then it started at the first
+// session's close, and from [•] January to the second session's open ([•]:[•] UTC on the 5th, in [•]) it held fewer than the
+// two bars a line needs: both tabs drew "No data for this range". Eight instants, both tabs, on made-up money:
+//
+//   daily closes   [•]-[•]-[•]  [•]-[•]-[•] ... [•]-[•]-[•]  [•]-[•]-[•]  [•]-[•]-[•] (a Monday)  [•]-[•]-[•]
+//   ^GSPC             [•]        [•]           [•]        [•]        [•]                   [•]
+//   ACME               [•]         [•]            [•]         [•]         [•]                    [•]
+//   the book       ACME [•] bought on [•] June [•] at [•] $[•] cash: deposited [•]
+//
+//   [•] Dec [•]:[•]   [•]'s YTD from [•]'s close: [•] -> [•] -> [•] -> [•] +[•] %; S&P [•] -> [•] +[•] %.
+//                  From the first session (the old bundle): [•] -> [•] +[•] %, S&P [•] -> [•] +[•] %.
+//   [•] Jan [•]:[•] and [•]:[•] Sat [•] Jan, Mon [•] Jan [•]:[•]   the one close and now at the same prices: [•] and [•] twice,
+//                  +[•] % on every line, two points each.
+//   Mon [•]:[•]      in the session: ACME [•] and the S&P [•] [•]: +[•] %; +[•] %. Once on rows with that day's bar and
+//                  once on rows fetched before it (YTD's keep twelve hours), where the S&P's point is its card's price.
+//   Tue [•]:[•]      Monday's closes, [•]: +[•] %; S&P +[•] %.
+//   Tue [•]:[•]      ACME [•] S&P [•] and BETA [•] bought that day at [•] now [•]: [•] + [•] + [•] = [•] on a basis of
+//                  [•] + [•]: [•] / [•] +[•] %; S&P +[•] %; VALUE [•] -> [•] +[•] %; DEPOSITED [•] -> [•]
+//                  +[•] %, the step at the last point.
+//
+// On [•] January the other ranges are the last session, [•] December, against the close of the 30th (ACME [•] the S&P [•];
+// bars at [•]:[•] [•]:[•] and [•]:[•] UTC: [•] [•] [•] [•] [•] [•]): 1D, 1W and [•] [•] -> [•] +[•] %, and the S&P
+// +[•] %, on both tabs.
+const Y_DAYS = ['2025-12-31', '2026-01-02', '2026-12-30', '2026-12-31', '2027-01-04', '2027-01-05'];
+const Y_CLOSES = { '^GSPC': [4000, 4040, 4990, 5000, 5050, 5080], ACME: [100, 110, 198, 200, 210, 215], BETA: [90, 90, 94, 95, 98, 101] };
+const Y_INTRADAY = { '^GSPC': [4990, 4995, 5000], ACME: [198, 199, 200] };
+const Y_ZERO = ['+0.00%', '+0.00%'];
+const YEAR_TURN = [
+  { clock: '2026-12-31T23:30:00Z', bars: '2026-12-31', acme: [200, 198], sp: [5000, 4990], ytd: ['+66.67%', '+25.00%'], inv: ['+66.67%', '+0.00%'], pts: 4 },
+  { clock: '2027-01-01T00:30:00Z', bars: '2026-12-31', acme: [200, 198], sp: [5000, 4990], ytd: Y_ZERO, inv: Y_ZERO, pts: 2, others: true },
+  { clock: '2027-01-01T12:00:00Z', bars: '2026-12-31', acme: [200, 198], sp: [5000, 4990], ytd: Y_ZERO, inv: Y_ZERO, pts: 2 },
+  { clock: '2027-01-02T12:00:00Z', bars: '2026-12-31', acme: [200, 198], sp: [5000, 4990], ytd: Y_ZERO, inv: Y_ZERO, pts: 2 },
+  { clock: '2027-01-04T10:00:00Z', bars: '2026-12-31', acme: [200, 198], sp: [5000, 4990], ytd: Y_ZERO, inv: Y_ZERO, pts: 2 },
+  { clock: '2027-01-04T15:00:00Z', bars: '2027-01-04', live: { ACME: 205, '^GSPC': 5030 }, acme: [206, 200], sp: [5030, 5000], ytd: ['+2.40%', '+0.60%'], inv: ['+2.40%', '+0.00%'], pts: 2 },
+  { clock: '2027-01-04T15:00:00Z', name: 'rows from the morning', bars: '2026-12-31', acme: [206, 200], sp: [5030, 5000], ytd: ['+2.40%', '+0.60%'], inv: ['+2.40%', '+0.00%'], pts: 2 },
+  { clock: '2027-01-05T12:00:00Z', bars: '2027-01-04', acme: [210, 200], sp: [5050, 5000], ytd: ['+4.00%', '+1.00%'], inv: ['+4.00%', '+0.00%'], pts: 2 },
+  { clock: '2027-01-05T15:00:00Z', bars: '2027-01-05', acme: [216, 210], sp: [5080, 5050], beta: 102, ytd: ['+5.67%', '+1.60%'], inv: ['+26.80%', '+25.00%'], pts: 3 },
+];
+
+/** @param {import('playwright').Browser} browser */
+async function runYearTurn(browser) {
+  const rows = [];
+  let failures = 0;
+  for (const st of YEAR_TURN) {
+    const clock = new Date(st.clock);
+    const pct = ([last, prev]) => ((last - prev) / prev) * 100;
+    const quote = (/** @type {number[]} */ q) => ({ lastPrice: q[0], prevClose: q[1], currency: 'USD', dayPct: pct(q) });
+    const quotes = { ACME: quote(st.acme), '^GSPC': quote(st.sp), ...(st.beta ? { BETA: quote([st.beta, 98]) } : {}) };
+    const book = {
+      positions: {
+        GK: { label: 'Keeper', subtitle: '', role: 'GK', tickers: ['CASH'] },
+        ST: { label: 'Striker', subtitle: '', role: 'FWD', tickers: st.beta ? ['ACME', 'BETA'] : ['ACME'] },
+      },
+      holdings: {
+        ACME: { shares: 10, cost: 150, ...quotes.ACME, lots: [{ date: '2025-06-02', shares: 10, cost: 150 }] },
+        ...(st.beta ? { BETA: { shares: 5, cost: 100, ...quotes.BETA, lots: [{ date: '2027-01-05', shares: 5, cost: 100 }] } } : {}),
+        CASH: { shares: 1, cost: 0, lastPrice: 500, dayPct: 0, isCash: true },
+      },
+      depositFxRates: { USD: 1 },
+    };
+    const barsOf = (/** @type {string} */ t, /** @type {boolean} */ daily) => (daily
+      ? Y_DAYS.map((date, i) => ({ date, close: (date === st.bars && st.live?.[t]) || Y_CLOSES[t][i] })).filter((b) => b.date <= st.bars)
+      : (Y_INTRADAY[t] || []).map((close, i) => ({ date: `2026-12-31T${['14:30', '17:00', '20:55'][i]}`, close })));
+    const token = `${b64url(JSON.stringify({ role: 'admin', exp: clock.getTime() + 3600_000 }))}.sig`;
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+    await ctx.addInitScript(([t]) => { sessionStorage.setItem('dp.token', t); }, [token]);
+    const page = await ctx.newPage();
+    const inflight = trackInflight(page);
+    /** The book's and the benchmark's own asks for YTD (the market cards have no bars here, so they are always asked). @type {string[]} */
+    const ytdAsks = [];
+    await page.clock.setFixedTime(clock);
+    await page.route('**/functions/v1/**', async (route) => {
+      const u = new URL(route.request().url());
+      const json = (body) => route.fulfill({
+        status: 200, contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body),
+      });
+      const tickers = (u.searchParams.get('tickers') || '').split(',').filter(Boolean);
+      const action = u.searchParams.get('action');
+      if (u.pathname.endsWith('/data')) return json(action === 'load' ? { data: book, version: 1 } : action === 'price-snapshots' ? { rows: [] } : { ok: true, version: 2 });
+      if (u.pathname.endsWith('/chart')) {
+        const daily = /^\d+(d|wk|mo)$/.test(u.searchParams.get('interval') || '1d');
+        if (u.searchParams.get('range') === 'ytd') ytdAsks.push(...tickers.filter((t) => Y_CLOSES[t]));
+        return json(Object.fromEntries(tickers.filter((t) => Y_CLOSES[t]).map((t) => [t, barsOf(t, daily)]).filter(([, b]) => b.length > 0)));
+      }
+      if (u.pathname.endsWith('/prices')) return json(action === 'strategies' ? { strategies: [] } : Object.fromEntries(tickers.filter((t) => quotes[t]).map((t) => [t, quotes[t]])));
+      if (u.pathname.endsWith('/trading212')) return json({ source: 'disabled' });
+      return json({});
+    });
+    await page.route('**/*', (route) => {
+      const u = route.request().url();
+      if (u.startsWith(`http://localhost:${PORT}`)) return route.continue();
+      if (u.includes('/functions/v1/')) return route.fallback();
+      return route.abort();
+    });
+    await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.left-col .perf-range-btn', { timeout: 20_000 });
+    for (const view of ['sp', 'investment']) {
+      await page.click(view === 'sp' ? '.left-col #perf-tab-sp' : '.left-col #perf-tab-inv');
+      for (const rangeKey of st.others ? ['1D', '1W', '1M', 'YTD'] : ['YTD']) {
+        await page.click(`.left-col .perf-range-btn[data-range="${rangeKey}"]`);
+        const inv = view === 'investment';
+        const want = rangeKey === 'YTD' ? (inv ? st.inv : st.ytd) : ['+0.81%', inv ? '+0.00%' : '+0.20%'];
+        const r = await settledPanel(page, inflight, (x) => x.range === rangeKey && x.paths.length >= 2 && x.labels?.[0] === (inv ? 'VALUE' : 'PORTFOLIO'));
+        const tag = `${st.clock.slice(0, 16)}${st.name ? ` (${st.name})` : ''}/${inv ? 'INVESTMENT' : 'vs S&P'}/${rangeKey}`;
+        rows.push({ tag, r });
+        const fail = (msg) => { failures++; console.log(`  FAIL [New Year ${tag}] ${msg}`); };
+        if (!r || r.empty) { fail('drew the empty state'); continue; }
+        if (r.values.join() !== want.join()) fail(`reads ${r.values.join(' / ')} (want ${want.join(' / ')})`);
+        if (rangeKey !== 'YTD') continue;
+        const pts = r.paths.map((p) => p.points);
+        if (pts.join() !== [st.pts, st.pts].join()) fail(`${pts.join('/')} points (want ${st.pts} on both lines)`);
+        // Both from 0 %. A flat window's axis prints 0 % alone, too little to read a point back from: there the lines are one line.
+        const from0 = want === Y_ZERO ? new Set(r.paths.flatMap((p) => p.ys)).size === 1 : r.paths.every((p) => near(p.pcts[0], 0));
+        if (!inv && !from0) fail(`not both from 0 %: ${r.paths.map((p) => p.ys.join(' ')).join(' / ')}`);
+        if (inv && st.beta) {
+          const ys = r.paths.find((p) => p.dash)?.ys || [];
+          const steps = ys.slice(1).map((y, i) => (Math.abs(y - ys[i]) > 0.05 ? i : -1)).filter((i) => i >= 0);
+          if (steps.join() !== '1') fail(`DEPOSITED steps after points [${steps}] (want [1])`);
+        }
+      }
+    }
+    // New Year's Day asks for YTD on one cold load and then reads the store: an empty answer is not kept, so on the old code
+    // every load asked for the whole book again.
+    if (st.others) {
+      const cold = ytdAsks.splice(0).join(' ');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.click('.left-col .perf-range-btn[data-range="YTD"]');
+      const r = await settledPanel(page, inflight, (x) => x.range === 'YTD' && x.paths.length >= 2);
+      const tag = `${st.clock.slice(0, 16)}/YTD asked for: ${cold}; on a reload: ${ytdAsks.join(' ') || 'nothing'}`;
+      rows.push({ tag, r });
+      if (!cold.includes('ACME') || ytdAsks.length > 0) { failures++; console.log(`  FAIL [New Year ${tag}] (want some, then none)`); }
+    }
+    await ctx.close();
+  }
+  console.log('\n=== New Year: YTD from the 31 December close, eight instants x both tabs ===');
+  for (const { tag, r } of rows) {
+    console.log(`${tag.padEnd(58)} legend=${(r?.values || []).join(' / ').padEnd(18)} pts=${(r?.paths || []).map((p) => p.points).join('/')}${!r || r.empty ? '  EMPTY' : ''}`);
+  }
+  return { failures, cases: rows.length };
+}
+
 async function run() {
   const problem = fixtureProblem(CLOCK);
   if (problem) {
@@ -864,6 +1010,8 @@ async function run() {
 
   const sessions = await runSessions(browser);
   failures += sessions.failures;
+  const yearTurn = await runYearTurn(browser);
+  failures += yearTurn.failures;
   const weekend = privateCases
     ? await privateCases.runQuotesWeekend({ browser, port: () => PORT, b64url, trackInflight, settledPanel, sessionBook, sessionBars, near, pctOf })
     : { failures: 0, cases: 0 };
@@ -886,7 +1034,7 @@ async function run() {
     );
   }
   console.log(`\n${failures === 0 ? 'ALL GREEN' : failures + ' FAILURES'} across ${results.length} cases at ${CLOCK.toISOString()}`
-    + ` and ${sessions.cases} 24H cases at their own four instants`
+    + ` and ${sessions.cases} 24H cases at their own four instants and ${yearTurn.cases} over New Year`
     + (privateCases ? ` and ${weekend.cases} cases of a strategy's weekend deposit` : '')
     + (privateCases ? ` and ${weekendExt.cases} of a weekend after the benchmark's last print` : ''));
   process.exit(failures === 0 ? 0 : 1);
