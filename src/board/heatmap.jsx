@@ -14,9 +14,9 @@ export { displayTicker };
  *
  * The old sizing read `min(tw, th) / 3`, which ignores how many
  * characters the label has. A four-character ticker on a narrow tile
- * (VWRL, IWDA) therefore kept its 11px, overflowed the line, and — with
+ * therefore kept its 11px, overflowed the line, and — with
  * `word-break: break-all` — wrapped wherever it ran out of room, which
- * is 3 + 1: a lone "M" on its own line with the % squeezed underneath.
+ * is 3 + 1: a lone letter on its own line with the % squeezed underneath.
  *
  * Width is the binding constraint and it depends on the label:
  *   - JetBrains Mono advances 0.6em per glyph,
@@ -26,7 +26,7 @@ export { displayTicker };
  *
  * `mid` is the ONE place the string may break — the caller emits a
  * `<wbr>` there and the stylesheet forbids breaking anywhere else, so a
- * label that genuinely cannot fit splits balanced (SA/EM), never
+ * label that genuinely cannot fit splits balanced (AB/CD), never
  * orphaning a single character.
  *
  * @param {string} label  already through `displayTicker`
@@ -80,7 +80,7 @@ function isTwoByTwo(nodes, w, h) {
 }
 
 // The bounds on a stacked tile's width ÷ height: never narrower than square (no skinny strip), never flatter than
-// 3 : 1. The case they were set from stacks at [•] to [•] on the desktop map; the phone's column reads [•] to [•].
+// 3 : 1. The case they were set from stacks well inside both, on the desktop map and in the phone's column.
 // A 2×2's pairs are each wider than tall, so its stacked tiles always clear the first bound; the second is the one
 // that can refuse (a small fourth tile in a wide block).
 export const STACK_MIN_RATIO = 1;
@@ -92,8 +92,8 @@ export const STACK_MAX_RATIO = 3;
  * stacks the same four in one column, which he prefers). Only that case: the right-hand half of a side-by-side cut,
  * four tiles laid out 2×2, beside a left-hand half that is a 2×2 of four as well, and only while every stacked
  * tile stays within the bounds above. The split itself decides the shape by `w >= h`, so the two pairs on the
- * right come out side by side when they are barely wider than tall ([•] × [•] on the desktop map) and stacked
- * when they are barely taller ([•] × [•] on the phone).
+ * right come out side by side when they are barely wider than tall (the desktop map) and stacked when they are
+ * barely taller (the phone).
  * @param {{ value: number }[]} left
  * @param {number} lw
  * @param {{ value: number }[]} right
@@ -122,12 +122,13 @@ function isRow(nodes, w, h) {
 
 /**
  * Whether a group of six reads better with its top row's first two tiles stacked beside its third than as the plain
- * 2 × 3 grid the split gives it (Davies, 2026-10-21: the desktop map's bottom-left six, the holdings
- *, came out a plain grid on one day and the holdings beside a tall KO on another, and he prefers the
- * second). Only that case: the left-hand half of a side-by-side cut, six tiles in a rect taller than wide, cut into
+ * 2 × 3 grid the split gives it (Davies, 2026-10-21: the desktop map's bottom-left six came out a plain grid, three
+ * over three, on one day and the first over the second beside a tall third on another, and he prefers the second).
+ * Only that case: the left-hand half of a side-by-side cut, six tiles in a rect taller than wide, cut into
  * three over three, each three a row side by side, the top row's first cut leaving those two tiles first, and only
  * while each of them, stacked, stays within the stack bounds above. The split decides it by `w >= h` again: those
- * two tiles' block was [•] × [•] on the plain day (side by side) and [•] × [•] on the other (stacked).
+ * two tiles' block was a pixel wider than tall on the plain day (side by side) and a little taller on the other
+ * (stacked).
  * @param {{ value: number }[]} nodes
  * @param {number} w
  * @param {number} h
@@ -182,8 +183,8 @@ function isColumn(nodes, w, h) {
   return treemap(nodes, 0, 0, w, h).every((t) => t.x === 0 && t.w === w);
 }
 
-// The bound on every tile of `fourBesideTwo`: width ÷ height between 0.55 and 1 / 0.55. The case it was set from reads
-// [•] to [•] on the phone; a narrower tile is the skinny strip the map must never draw, and then the grid stays.
+// The bound on every tile of `fourBesideTwo`: width ÷ height between 0.55 and 1 / 0.55. The case it was set from
+// stays inside on the phone; a narrower tile is the skinny strip the map must never draw, and then the grid stays.
 export const SIX_MIN_RATIO = 0.55;
 
 /**
@@ -227,7 +228,7 @@ function sixInTwoColumns(nodes, w, h) {
 /**
  * Whether the map's top six read better as their first two stacked beside the other four, those four as two wide tiles
  * stacked over two side by side, than as either grid (Davies, 2026-11-18: the 2 × 2 beside a column of 2026-11-16 drew
- * the holdings on his phone, "上面光是2*3太无聊了", and he prefers another day's nested shape, a
+ * three over three on his phone, "上面光是2*3太无聊了", and he prefers another day's nested shape, a
  * column of wide tiles beside two stacked over a pair). Only where `sixInTwoColumns` holds (the map's top-left block,
  * the same six the 2026-11-16 rule takes), the last two side by side, and every tile no narrower than `SIX_MIN_RATIO`
  * (no skinny strip) and no flatter than `STACK_MAX_RATIO`. Anything else falls back to the 2026-11-16 rule, then the split.
@@ -451,7 +452,7 @@ function Heatmap({ metrics, extendedHours, onTileClick, fxPending = false }) {
             const { bg, tickerClr, pctClr } = tileStyle(tile.pct);
             // Drop a decimal on tight tiles so the pct still fits next
             // to the ticker — "+15.26%" needs ~30px at 7px mono, but
-            // "+15%" fits in ~22px. Without this, the holdings-sized tiles
+            // "+15%" fits in ~22px. Without this, medium-small tiles
             // showed the ticker and silently swallowed the day move.
             const pctStr = tile.pct == null
               ? '—'
@@ -460,8 +461,8 @@ function Heatmap({ metrics, extendedHours, onTileClick, fxPending = false }) {
                 : fmtPct(tile.pct);
 
             const showTicker = tw >= 22 && th >= 16;
-            // Drop the pct threshold so medium-small tiles (BMNR / MCD
-            // etc.) still get their % — previously they showed only the
+            // Drop the pct threshold so medium-small tiles still
+            // get their % — previously they showed only the
             // ticker and the user couldn't read the day move at all.
             // Allowed down to 24×22 px; below that we'd be stacking two
             // lines on a tile too small for either to be legible.
