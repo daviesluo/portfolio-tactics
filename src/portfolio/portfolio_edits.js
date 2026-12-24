@@ -190,7 +190,9 @@ export function createPortfolioEditHandlers({ setPortfolio, isReadOnly }) {
       const positions = {};
       for (const [k, pos] of Object.entries(p.positions)) {
         const tickers = pos.tickers.filter(t => t !== ticker);
-        if (k === posKey) tickers.push(ticker);
+        // A lot smaller than the sales it nets against leaves nothing held: like `updateHolding`, no slot, or the
+        // board would count the negative shares until the next refresh took the closed holding off.
+        if (k === posKey && np.shares > 0) tickers.push(ticker);
         positions[k] = { ...pos, tickers };
       }
       return { ...p, holdings, positions };

@@ -25,6 +25,7 @@
 //      accounting artefact rather than profit.
 
 import { detectCurrency } from '../portfolio/fx.js';
+import { fillCurrency } from '../portfolio/trading212.js';
 import { bookScope, bookAsOf, ledgerEventIsAfter, ledgerMoment } from './ytd.js';
 
 // One rule for "is this event in the book at this point", shared with `computeAt` (see ytd.js).
@@ -105,7 +106,8 @@ export function freezeDepositFxRates(portfolio, fxToUSD, marketData) {
  * lot whose date was a guess. `/equity/history/orders` has the actual
  * fills. Fills for the same ticker across both accounts are merged: the
  * board has one row per ticker and which account a share sits in isn't
- * something this ledger models.
+ * something this ledger models. A fill quoted in pence is taken in pounds,
+ * as the holding's own ledger takes it (`lotsFromOrders`).
  *
  * @param {Array<any> | null | undefined} orders
  * @param {string} ticker
@@ -118,7 +120,7 @@ export function t212FillsFor(orders, ticker) {
   for (const o of orders) {
     if (!o || o.ticker !== ticker) continue;
     const shares = Number(o.shares);
-    const price = Number(o.price);
+    const price = Number(o.price) * fillCurrency(o, ticker).unit;
     // Keep the minute on T212 fills: on an intraday range a buy made at
     // 14:30 should step the line at 14:30, not at midnight.
     const raw = String(o.executed_at || '');

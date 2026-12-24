@@ -442,9 +442,10 @@ export function applyTrading212(holdings, t212Holdings, prices, today, orders) {
     // the whole of it. From the second sync onward only the tagged
     // slice's DELTA moves, so the other platform's shares ride along
     // untouched forever after.
-    const otherShares = hasPriorSlice
-      ? Math.max(0, currentShares - oldT212Shares)
-      : Math.max(0, currentShares - row.shares);
+    const excess = currentShares - (hasPriorSlice ? oldT212Shares : row.shares);
+    // Float dust is not a position elsewhere: a ledger of [•] and [•] nets to [•] beside the broker's
+    // [•], and the 5e-[•] left over kept a holding sold out at the broker on the board (the same line as `netPosition`).
+    const otherShares = excess > 1e-9 ? excess : 0;
     let otherCash = 0;
     if (otherShares > 0 && isFinite(currentCost) && currentCost >= 0) {
       const totalCash = Math.max(0, currentShares * currentCost);

@@ -236,6 +236,16 @@ describe('deposit — real Trading 212 fill dates', () => {
     expect(at('2026-07-20T14:30')).toBeCloseTo(3500, 6);
   });
 
+  it('a fill quoted in pence deposits pounds, not a hundred times them (T212-PENCE, 2026-12-24)', () => {
+    // The board holds [•] and carries no lots of its own, so the fills are the ledger: [•] at [•], [•] stood in at £[•].
+    const portfolio = {
+      holdings: { 'ISF.L': { shares: 15, cost: 21, currency: 'GBP', lots: [], sells: [] } },
+      positions: { ST: { tickers: ['ISF.L'] } },
+    };
+    const t212Orders = [{ ticker: 'ISF.L', side: 'buy', shares: 10, price: 2000, currency: 'GBX', executed_at: '2026-01-05T12:00:00Z' }];
+    expect(depositAt({ portfolio, date: '2026-02-01', fxRates: { GBP: 1.25 }, t212Orders })).toBeCloseTo((10 * 20 + 5 * 21) * 1.25, 6);
+  });
+
   it('t212FillsFor: other tickers and unusable rows are ignored', () => {
     expect(t212FillsFor(orders, 'KO')).toBe(null);
     expect(t212FillsFor([{ ticker: 'NVDA', executed_at: '', shares: 1, price: 1 }], 'NVDA')).toBe(null);

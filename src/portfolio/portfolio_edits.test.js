@@ -4,6 +4,7 @@
 // without React. These reducers were untested while inline in app.jsx.
 import { describe, it, expect } from 'vitest';
 import { createPortfolioEditHandlers } from './portfolio_edits.js';
+import { computeMetrics } from './metrics.js';
 
 /** Build handlers + a `run(handler, ...args) → nextPortfolio` driver. */
 function setup(portfolio, isReadOnly = false) {
@@ -141,6 +142,20 @@ describe('addHolding — never destroys the transaction ledger', () => {
         closed: false,
       },
     },
+  });
+
+  it("'replace' of a sold-out ticker with fewer shares than its sales puts nothing on the board", () => {
+    const { handlers, get } = setup(FIXTURE());
+    handlers.updateHolding('NVDA', {
+      lots: [{ date: '2025-01-01', shares: 10, cost: 100 }],
+      sells: [{ date: '2025-02-01', shares: 10, price: 130 }],
+    });
+    handlers.addHolding('ST', 'NVDA', 5, 110, 120, '2025-03-01', 'replace');
+    const p = get();
+    expect(p.holdings.NVDA.closed).toBe(true);
+    expect(p.positions.ST.tickers).toEqual([]);
+    // Before 2026-12-24 the slot took it, and the board counted five shares short.
+    expect(computeMetrics(p).positions.ST.marketValue).toBe(0);
   });
 
   it("'replace' restates the buy side but still nets against earlier sells", () => {
