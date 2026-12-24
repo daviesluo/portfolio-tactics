@@ -443,7 +443,7 @@ function database(o: { has0875?: boolean; down?: (path: string) => boolean; quic
       if (!t.known) db.wrong.push(db.now);
       return [{ ...bump(a._ip, a._max, a._lockout_ms), wrong_hour_out: t.known ? null : wrongHour() }];
     },
-    auth_give_back: (a) => { db.takes = db.takes.filter((x) => x.id !== a._take); db.attempts.delete(a._ip); return null; },
+    auth_give_back: (a) => { db.takes = db.takes.filter((x) => x.id !== a._take); if (a._clear) db.attempts.delete(a._ip); return null; },
   };
   const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const path = String(url).split("/rest/v1/")[1];
@@ -533,6 +533,18 @@ Deno.test("sign-in: ten tabs or people behind one address with the right passwor
     for (let i = 0; i < wrongs; i++) await from("a wrong one");
     assertEquals((await together(10, () => from(ENVS.adminPwd))).map((r) => r.status), Array(10).fill(200));
     assertEquals([db.attempts.size, db.takes.length], [0, 0]);
+  }
+});
+
+Deno.test("sign-in: the viewer's password leaves the count of wrong ones, the admin's clears it, before 0875 too", async () => {
+  for (const has0875 of [true, false]) {
+    const { db, from } = database({ has0875 });
+    for (let i = 0; i < 2; i++) assertEquals((await from("a guess at the admin's")).status, 401);
+    assertEquals([(await from(ENVS.roPwd)).body.role, db.attempts.get("203.0.113.7")?.attempts, db.takes.length], ["ro", 2, 0]);
+    assertEquals((await from("a third guess")).body.error, "locked");
+    const again = database({ has0875 });
+    for (let i = 0; i < 2; i++) await again.from("a slip of the owner's");
+    assertEquals([(await again.from(ENVS.adminPwd)).body.role, again.db.attempts.size, again.db.takes.length], ["admin", 0, 0]);
   }
 });
 

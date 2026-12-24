@@ -286,7 +286,8 @@ export type Settled = { attempts: number; lockoutUntil: number | null; lockedOut
 export type SignInStore = {
   take: (ip: string, known: boolean) => Promise<Take | null>;
   settleWrong: (ip: string, take: number | null, known: boolean) => Promise<Settled | null>;
-  giveBack: (ip: string, take: number | null) => Promise<boolean>;
+  /** A right password's attempt given back; `clear`: the address's count of wrong ones goes too (the admin's password alone). */
+  giveBack: (ip: string, take: number | null, clear: boolean) => Promise<boolean>;
 };
 
 /**
@@ -347,11 +348,12 @@ export function signInStore(o: { url: string; headers: Record<string, string>; f
         return null;
       }
     },
-    giveBack: async (ip, take) => {
+    giveBack: async (ip, take, clear) => {
+      if (take == null && !clear) return true; // the old way took nothing
       try {
         const res = take == null
           ? await call(`auth_attempts?ip=eq.${encodeURIComponent(ip)}`, { method: "DELETE" }, 2_000)
-          : await rpc("auth_give_back", { _ip: ip, _take: take }, 2_000);
+          : await rpc("auth_give_back", { _ip: ip, _take: take, _clear: clear }, 2_000);
         await res.body?.cancel();
         return res.ok;
       } catch {
@@ -378,8 +380,8 @@ export type SignInDeps = SignInStore & {
  *   2. no take: locked out, 429 with when it ends; the budget (`GLOBAL_WRONG_MAX`) spent, for a device that cannot prove it
  *      has signed in before, 429 `busy`. Held (the tries left are out with requests still being judged: other tabs, others
  *      behind the address, a burst) is asked again for a second or so, and is then `busy` too, for a minute at most;
- *   3. the password, both compares in constant time. Right: the take is given back and the address's count cleared, and the
- *      answer carries the app's token, the site's, and a proof for a device that had none. A give-back that fails twice does
+ *   3. the password, both compares in constant time. Right: the take is given back, the address's count cleared by the admin's
+ *      password alone (the viewer's would let its holder guess the admin's without end; Davies, 2026-12-24), and the answer carries the app's token, the site's, and a proof for a device that had none. A give-back that fails twice does
  *      not hold the answer: the take is no count, so it can never lock the address, and it lapses by itself in a minute;
  *   4. wrong: the take becomes a count, at once, then the wait. UNCOUNTABLE: 503. An unknown device's also goes into the
  *      budget, and the one that spends it is said in the errors box.
@@ -413,7 +415,7 @@ export async function signIn(req: Request, d: SignInDeps): Promise<{ status: num
   const role: "admin" | "ro" | null = isAdmin ? "admin" : isRo ? "ro" : null;
   if (role) {
     // Waited for, since the runtime may stop a function that has answered; sent again once, then left to lapse.
-    if (!(await d.giveBack(ip, take)) && !(await d.giveBack(ip, take))) {
+    if (!(await d.giveBack(ip, take, isAdmin)) && !(await d.giveBack(ip, take, isAdmin))) {
       d.report("auth.give_back", { message: "a right password's attempt could not be given back: it lapses in a minute" }).catch(() => {});
     }
     // The app's token and, beside it, the site's session for the gate (`site`), of one expiry.
