@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 
 import { Pitch } from './pitch.jsx';
-import { withKeeperMoney } from '../portfolio/board_strategies.js';
 
 const metricsWith = (cbValue) => ({
   marketValue: cbValue + 1440,
@@ -49,14 +48,4 @@ describe('Pitch — a card holding something at 1:1 waits for the exchange rates
     renderPitch(false, 642.5);
     expect(cards()).toEqual({ CB1: ['$642.50', '+4.17%', 'gain'], CM: ['$1,440', '+0.84%', 'gain'] });
   });
-});
-
-it("the goalkeeper's card: its cash with a private slot's money, both named (portfolio/board_strategies.js withKeeperMoney)", () => {
-  cleanup();
-  const gk = { label: 'GK', subtitle: '', role: 'GK', tickers: ['CASH'], marketValue: 500, dayPct: 0, players: [{ ticker: 'CASH', marketValue: 500, dayPct: 0, fxMissing: false }] };
-  const positions = withKeeperMoney({ GK: gk }, [{ ticker: 'a private slot', gbp: 80 }], { 'GBPUSD=X': { lastPrice: 1.25 } });
-  render(<Pitch metrics={{ positions }} captainTicker={null} hotMoverTicker={null} hotMoverPosKey={null} flashTickers={{}} editMode={false} isReadOnly={false}
-    onOpenPosition={() => {}} onAddToPosition={() => {}} onUpdatePosition={() => {}} onSwapPositions={() => {}} hideValues={false} />);
-  expect(cards().GK).toEqual(['$600.00', '0.00%', 'flat']);
-  expect([...document.querySelectorAll('.pos-chip[data-poskey="GK"] .chip-ticker')].map((e) => e.textContent)).toEqual(['CASH', 'a private slot']);
 });

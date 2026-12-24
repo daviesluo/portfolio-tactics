@@ -623,7 +623,7 @@ if (import.meta.main) Deno.serve(async (req: Request) => {
     // The board's two private-module holdings (the two centre-backs; _shared/board_strategies.ts):
     // their units, cost, NAV and deposits, the numbers the board shows to either role, and nothing of the Agents page.
     if (url.searchParams.get("action") === "strategies") {
-      // a private slot's money for the goalkeeper's card goes with them, as one more entry that is no holding (`readKeeperMoney`).
+      // The goalkeeper's card's own entry goes with them: money that is no holding, in no total (`readKeeperMoney`).
       const db = { url: SUPABASE_URL, key: SERVICE_KEY };
       const [strategies, keeper] = await Promise.all([readBoardStrategies(db).catch(() => null), readKeeperMoney(db).catch(() => null)]);
       return new Response(JSON.stringify(strategies ? { strategies: keeper ? [...strategies, keeper] : strategies } : { strategies: [], error: "unread" }), {
