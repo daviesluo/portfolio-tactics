@@ -19,6 +19,7 @@ import {
   tickersToRecord,
   unitSkips,
   unitsDiffer,
+  widgetQuotes,
 } from "./index.ts";
 
 Deno.test("bucketTimeIso floors to the 5-minute bucket", () => {
@@ -302,4 +303,15 @@ Deno.test("buildPriceRow and unitSkips: the row keeps the board's units, and the
   assertEquals(unitSkips(["BARC.L", "IWDA.L", "KO"], quotes, t212, board), [{ ticker: "BARC.L", t212: 252.4, yahoo: 2.52, board: 2.5 }]);
   // Overnight the same book records nothing for BARC.L and the broker's dollars for IWDA.L.
   assertEquals(buildPriceRow(["BARC.L", "IWDA.L"], quotes, t212, OVERNIGHT, board), { "IWDA.L": 112.25 });
+});
+
+Deno.test("widgetQuotes: each quote as it came with the time of the read, one without a price left out", () => {
+  const at = new Date("2026-12-22T22:00:03Z");
+  assertEquals(widgetQuotes({
+    KO: { lastPrice: 200, extPrice: 204, prevClose: 190, dayPct: 5.26, currency: "USD", bars: [[1, 204]] },
+    "BARC.L": { lastPrice: 2.5, prevClose: 2.4, currency: "GBP" }, GONE: {}, ZERO: { lastPrice: 0 },
+  }, at), {
+    KO: { last: 200, ext: 204, prev: 190, day: 5.26, ccy: "USD", at: at.getTime(), bars: [[1, 204]] },
+    "BARC.L": { last: 2.5, ext: null, prev: 2.4, day: null, ccy: "GBP", at: at.getTime() },
+  });
 });

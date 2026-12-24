@@ -233,10 +233,29 @@ type PriceResult = {
   // Native currency the price is quoted in. Frontend converts to USD via live FX.
   // London tickers come through as "GBP" because we pre-divide GBp (pence) by 100.
   currency: string | null;
+  // `&bars=1` alone, for a US listing: its newest five-minute bars (`barTail`), `[epoch second, close]`.
+  bars?: [number, number][];
 };
 
+/**
+ * The bars the page's extended-hours check needs of a day's five-minute series, with their closes known, oldest first: the
+ * first, and the newest 13. `extPriceIsRealAh` (src/charts/indicators.js) asks whether any bar is outside the regular
+ * session (the first says so for the pre-market, the last for the late session), what the newest is, and the largest of
+ * the last twelve steps; `staleExtTickers` when the newest was. So its verdict on these is its verdict on the whole day
+ * (index.test.ts holds the two equal), at a tenth of the size. For the recorder (snapshot-record), which keeps them for
+ * the home screen widget.
+ */
+export function barTail(timestamps: readonly number[], closes: readonly (number | null)[]): [number, number][] {
+  const all: [number, number][] = [];
+  for (let i = 0; i < timestamps.length; i++) {
+    const c = closes[i];
+    if (typeof c === "number" && c > 0) all.push([timestamps[i], c]);
+  }
+  return all.length <= 14 ? all : [all[0], ...all.slice(-13)];
+}
+
 // ---------------- Yahoo Finance ----------------
-async function fetchYahoo(symbol: string): Promise<PriceResult | null> {
+async function fetchYahoo(symbol: string, bars = false): Promise<PriceResult | null> {
   const nonce = Date.now();
   // 5-minute candles with pre+post — lets us read extended-hours prices
   // directly from candle closes rather than unreliable meta fields. The
@@ -369,6 +388,7 @@ async function fetchYahoo(symbol: string): Promise<PriceResult | null> {
       currency,
       dayPct:    pctChange(lastPrice, prevClose),
       extDayPct: extPrice != null ? pctChange(extPrice, prevClose) : null,
+      ...(bars && !/[.=^]/.test(symbol) && !isCryptoSym && !isOtcAdr ? { bars: barTail(timestamps, closes) } : {}),
     };
   } catch {
     return null;
@@ -562,9 +582,9 @@ async function fetchCNFund(code: string): Promise<PriceResult | null> {
 }
 
 // ---------------- Router ----------------
-function fetchPrice(ticker: string): Promise<PriceResult | null> {
+function fetchPrice(ticker: string, bars = false): Promise<PriceResult | null> {
   if (CN_FUND_RE.test(ticker)) return fetchCNFund(ticker);
-  return fetchYahoo(ticker);
+  return fetchYahoo(ticker, bars);
 }
 
 // Direct insert into public.ops_errors via the service-role key (RLS
@@ -631,8 +651,9 @@ if (import.meta.main) Deno.serve(async (req: Request) => {
 
     // Fetch all tickers in parallel — Yahoo and Eastmoney happen concurrently
     // because they're awaited inside the Promise.all callback.
+    const bars = url.searchParams.get("bars") === "1";
     const entries = await Promise.all(
-      tickers.map(async (t) => [t, await fetchPrice(t)] as const)
+      tickers.map(async (t) => [t, await fetchPrice(t, bars)] as const)
     );
 
     const out: Record<string, unknown> = {};

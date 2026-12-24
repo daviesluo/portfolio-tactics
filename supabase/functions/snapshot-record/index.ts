@@ -42,6 +42,14 @@
 // first run's (a ticker the second could not price drops from that one
 // bucket, as it does from any bucket that run alone writes).
 //
+// The same read, whole, goes into the one row the home screen widget is
+// worked out from (`widget_quotes`, 0883): each quote as it came (last,
+// after-hours print, previous close, the newest bars), the FX pairs the
+// board converts with, the broker's prices. Facts again: what they make
+// of the book is the widget's to say, with the site's own functions. It
+// is written after the sample and beside it: a failure costs the widget
+// five minutes and this function nothing.
+//
 // Returns:
 //   200 { ok: true, bucketTime, tickers }
 //   200 { ok: true, skipped: "no-board" | "no-tickers" | "no-prices" }
@@ -191,7 +199,10 @@ export function mergePriceMaps(
   return { ...b, ...a };
 }
 
-type Quote = { lastPrice?: number; extPrice?: number };
+type Quote = {
+  lastPrice?: number; extPrice?: number;
+  prevClose?: number; dayPct?: number; currency?: string; bars?: [number, number][];
+};
 
 type Holding = { isCash?: boolean; shares?: number; lastPrice?: number };
 
@@ -340,6 +351,22 @@ export function boardPricesOf(portfolio: Portfolio | null | undefined, tickers: 
   return out;
 }
 
+/** The pairs the board converts with (`fxRateToUSD`, src/portfolio/fx.js), asked for beside its tickers. */
+export const FX_PAIRS = ["GBPUSD=X", "EURUSD=X", "USDCNY=X", "USDHKD=X"];
+
+/** The quotes as `widget_quotes` keeps them, each with the time it was read; one without a price is left out. */
+export function widgetQuotes(quotes: Record<string, Quote>, now: Date) {
+  const out: Record<string, { last: number; ext: number | null; prev: number | null; day: number | null; ccy: string | null; at: number; bars?: [number, number][] }> = {};
+  for (const [t, q] of Object.entries(quotes)) {
+    if (!(typeof q.lastPrice === "number" && q.lastPrice > 0)) continue;
+    out[t] = {
+      last: q.lastPrice, ext: q.extPrice ?? null, prev: q.prevClose ?? null, day: q.dayPct ?? null, ccy: q.currency ?? null,
+      at: now.getTime(), ...(q.bars ? { bars: q.bars } : {}),
+    };
+  }
+  return out;
+}
+
 // ---------------- I/O ----------------
 
 async function mintAdminToken(): Promise<string> {
@@ -373,15 +400,15 @@ async function loadBoard(): Promise<Portfolio | null> {
   }
 }
 
-async function fetchQuotes(tickers: string[]): Promise<Record<string, Quote>> {
+async function fetchQuotes(tickers: string[], bars: boolean): Promise<Record<string, Quote>> {
   const out: Record<string, Quote> = {};
   if (tickers.length === 0) return out;
   const token = await mintAdminToken();
   if (!token || !SB_URL || !SERVICE_KEY) return out;
   try {
     const url = `${SB_URL}/functions/v1/prices?tickers=${
-      encodeURIComponent(tickers.slice(0, 100).join(","))
-    }`;
+      encodeURIComponent([...tickers, ...FX_PAIRS].slice(0, 100).join(","))
+    }${bars ? "&bars=1" : ""}`;
     const res = await fetch(url, {
       headers: {
         apikey: SERVICE_KEY,
@@ -399,6 +426,10 @@ async function fetchQuotes(tickers: string[]): Promise<Record<string, Quote>> {
       out[t] = {
         lastPrice: typeof r.lastPrice === "number" ? r.lastPrice : undefined,
         extPrice: typeof r.extPrice === "number" ? r.extPrice : undefined,
+        prevClose: typeof r.prevClose === "number" ? r.prevClose : undefined,
+        dayPct: typeof r.dayPct === "number" ? r.dayPct : undefined,
+        currency: typeof r.currency === "string" ? r.currency : undefined,
+        bars: Array.isArray(r.bars) ? r.bars : undefined,
       };
     }
   } catch { /* next tick retries */ }
@@ -425,6 +456,24 @@ async function upsertPrices(bucketTime: string, prices: Record<string, number>):
   }
 }
 
+/** The widget's row (`widget_quotes_put`, 0883): why it could not be written, or null. */
+async function putWidgetQuotes(tickers: string[], quotes: Record<string, Quote>, t212: Record<string, number>, now: Date): Promise<string | null> {
+  const mine = widgetQuotes(quotes, now);
+  if (Object.keys(mine).length === 0) return null;
+  try {
+    const res = await fetch(`${SB_URL}/rest/v1/rpc/widget_quotes_put`, {
+      method: "POST",
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ _at: now.toISOString(), _quotes: mine, _t212: t212, _tickers: [...FX_PAIRS, ...tickers] }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    await res.body?.cancel();
+    return res.ok ? null : `status ${res.status}`;
+  } catch (e) {
+    return e instanceof Error ? e.name : "failed";
+  }
+}
+
 /** One tick: price every ticker on the board and write the bucket's row. */
 async function record(now: Date): Promise<Response> {
   const portfolio = await loadBoard();
@@ -434,7 +483,8 @@ async function record(now: Date): Promise<Response> {
   if (tickers.length === 0) return json(200, { ok: true, skipped: "no-tickers" });
 
   const [quotes, t212Prices] = await Promise.all([
-    fetchQuotes(tickers),
+    // The day's newest bars outside the regular session, when they say whether an after-hours print is real.
+    fetchQuotes(tickers, !isUsRegularSession(now)),
     fetchAllT212Prices(),
   ]);
 
@@ -454,6 +504,11 @@ async function record(now: Date): Promise<Response> {
 
   const bucketTime = bucketTimeIso(now.getTime());
   const ok = await upsertPrices(bucketTime, prices);
+  // The sample is written: the widget's row next, whose failure is said once an hour and changes nothing here.
+  const unwritten = await putWidgetQuotes(tickers, quotes, t212Prices, now);
+  if (unwritten && now.getUTCMinutes() < 5) {
+    await reportServerError("snapshot-record.widget", { message: `the home screen widget's quotes were not written: ${unwritten}` });
+  }
   if (!ok) return json(500, { ok: false, error: "db-write-failed" });
   return json(200, { ok: true, bucketTime, tickers: Object.keys(prices).length });
 }

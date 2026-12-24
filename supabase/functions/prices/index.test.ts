@@ -7,7 +7,8 @@
 // Run locally: `deno test --allow-env supabase/functions/prices/`
 
 import { assertEquals, assertAlmostEquals, assert } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { localMinOfDay, isOutsideRth, lastExtendedHoursClose, pctChange, localDayNumber, rthSessionCloses, etOffsetSec, cryptoUsSessionQuote, parseFundgz, navPairToResult, raceCnSources } from "./index.ts";
+import { extPriceIsRealAh } from "../../../src/charts/indicators.js";
+import { barTail, localMinOfDay, isOutsideRth, lastExtendedHoursClose, pctChange, localDayNumber, rthSessionCloses, etOffsetSec, cryptoUsSessionQuote, parseFundgz, navPairToResult, raceCnSources } from "./index.ts";
 
 Deno.test("localMinOfDay: New York 09:30 ET (EDT, gmtoffset=-14400) at 13:30 UTC = 570 minutes", () => {
   // 2026-05-11 13:30:00 UTC → 09:30:00 EDT (gmtoffset -14400 s)
@@ -340,4 +341,28 @@ Deno.test("cryptoUsSessionQuote: after an early close (14:00 ET) the coin is off
 Deno.test("isOutsideRth: the day's own close", () => {
   assertEquals(isOutsideRth(13 * 60 + 30), false);
   assertEquals(isOutsideRth(13 * 60 + 30, 13 * 60), true);
+});
+
+// ---- the bars the recorder keeps for the home screen widget ----
+
+Deno.test("barTail: the page's extended-hours verdict on these bars is its verdict on the whole day", () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const day = Date.parse("2026-12-22T09:00:00Z") / 1000, open = 14 * 60 + 30, close = 21 * 60;
+  const series = (rows: readonly (readonly [number, number])[]) => rows.map(([t, c]) => ({ date: new Date(t * 1000).toISOString().slice(0, 16), close: c }));
+  let real = 0;
+  for (let i = 0; i < 400; i++) {
+    // Bars every five minutes from a random hour to another, some without a close, now and then a jump.
+    const from = Math.floor(rnd() * 150), to = from + 1 + Math.floor(rnd() * (190 - from));
+    const ts: number[] = [], cs: (number | null)[] = [];
+    let px = 100;
+    for (let k = from; k < to; k++) { px *= 1 + (rnd() - 0.5) * (rnd() < 0.05 ? 0.2 : 0.01); ts.push(day + k * 300); cs.push(rnd() < 0.1 ? null : px); }
+    const all = ts.map((t, k) => [t, cs[k]] as const).filter((x): x is readonly [number, number] => x[1] != null);
+    const ext = px * (1 + (rnd() - 0.5) * 0.1);
+    const whole = extPriceIsRealAh(series(all), ext, open, close);
+    assertEquals(extPriceIsRealAh(series(barTail(ts, cs)), ext, open, close), whole);
+    if (whole) real++;
+    assert(barTail(ts, cs).length <= 14);
+  }
+  assert(real > 50 && real < 350, String(real));   // both answers came up
 });
