@@ -106,6 +106,25 @@ describe('mergeRecordedBars', () => {
     expect(JSON.stringify(hist)).toBe(frozen);
   });
 
+  it('on 31 December the fetched close stands, and the last print only fills in for one nobody sent', () => {
+    const day = (d, close) => ({ date: d, close });
+    const hist = {
+      ACME: [day('2026-12-31', 200)],                                    // its close: 203 after hours is not it
+      LATE: [day('2026-12-30', 90), day('2027-01-04', 91)],              // no bar that day: its last close stands
+      'BTC-USD': [day('2026-12-30', 60000), day('2027-01-01', 62000)],   // trades every day, the 31st not sent yet
+    };
+    const prices = { ACME: 203, LATE: 95, 'BTC-USD': 61000, 'FUND.PVT': 12 };
+    const out = mergeRecordedBars(hist, [
+      { ts: '2026-12-30T23:55:00Z', prices },                            // before the window
+      { ts: '2026-12-31T23:55:00Z', prices },
+      { ts: '2027-01-04T23:55:00Z', prices: { ACME: 211 } },             // any other day as before
+    ], 'YTD', rangeStartMs('YTD', Date.parse('2027-01-05T00:00:00Z')));
+    expect(out.ACME).toEqual([day('2026-12-31', 200), day('2027-01-04', 211)]);
+    expect(out.LATE).toEqual(hist.LATE);
+    expect(out['BTC-USD'].map((b) => b.close)).toEqual([60000, 61000, 62000]);
+    expect(out['FUND.PVT']).toEqual([day('2026-12-31', 12)]);
+  });
+
   it('is a no-op for an empty read', () => {
     const hist = { KO: [] };
     expect(mergeRecordedBars(hist, [], '1D', 0)).toBe(hist);
@@ -151,10 +170,12 @@ describe('range windows', () => {
     }
   });
 
-  it('the shortest window is a trailing 24 h, and YTD starts at Jan 1', () => {
+  it('the shortest window is a trailing 24 h, and YTD starts on 31 December, whose close it counts from', () => {
     const now = Date.UTC(2026, 7, 18, 12, 0, 0);
     expect(rangeStartMs('1D', now)).toBe(now - 24 * 3600 * 1000);
     expect(rangeStartMs('1W', now)).toBe(now - 7 * 24 * 3600 * 1000);
-    expect(rangeStartMs('YTD', now)).toBe(Date.UTC(2026, 0, 1));
+    expect(rangeStartMs('YTD', now)).toBe(Date.UTC(2025, 11, 31));
+    expect(rangeStartMs('YTD', Date.UTC(2026, 11, 31, 23, 59))).toBe(Date.UTC(2025, 11, 31));
+    expect(rangeStartMs('YTD', Date.UTC(2027, 0, 1))).toBe(Date.UTC(2026, 11, 31));
   });
 });

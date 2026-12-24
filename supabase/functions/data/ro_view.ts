@@ -80,7 +80,7 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
  * The first day a viewer's window can reach, and the day the folded opening row is dated (the day before).
  *
  * The windows that read the ledger are the panel's 1D / 1W / 1M / 3M / YTD and Top Movers' 1W / 1M / 3M: YTD starts on
- * 1 January in the visitor's own time zone, 3M 93 days back, 1D on the last session (a long weekend back at most). The
+ * 31 December (UTC), the close it counts from, 3M 93 days back, 1D on the last session (a long weekend back at most). The
  * cutoff is two weeks before the earlier of the 3M start and 1 January of the year two weeks ago, so a visitor whose
  * clock or time zone runs a day either side, or whose New Year has not come yet, still has every window start after it.
  * A page kept open only moves its windows later; a cached board was folded at an earlier cutoff, which is safe too.

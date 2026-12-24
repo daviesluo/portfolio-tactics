@@ -21,6 +21,7 @@
 import { SB_ANON, EDGE_DATA_URL } from '../app/supabase_config.js';
 import { getAppToken } from '../app/auth.js';
 import { YtdStore } from './chart_store.js';
+import { isCrypto, isStrategyHolding } from './ticker_class.js';
 
 /**
  * Read bucket per range, matching each range's bar cadence. Asking for
@@ -43,14 +44,14 @@ export const RANGE_BUCKET_SECONDS = {
   'YTD': 86400,
 };
 
-/** Window length per range, in ms. YTD is measured from Jan 1. */
+/** Where each range's window starts, in ms. YTD is measured from the 31 December close, so from that day. */
 export function rangeStartMs(rangeKey, nowMs = Date.now()) {
   const DAY = 24 * 3600 * 1000;
   if (rangeKey === '1D') return nowMs - DAY;
   if (rangeKey === '1W') return nowMs - 7 * DAY;
   if (rangeKey === '1M') return nowMs - 31 * DAY;
   if (rangeKey === '3M') return nowMs - 93 * DAY;
-  return Date.UTC(new Date(nowMs).getUTCFullYear(), 0, 1);
+  return Date.UTC(new Date(nowMs).getUTCFullYear() - 1, 11, 31);
 }
 
 /**
@@ -170,6 +171,12 @@ export function recordedFromMs(rows) {
  * revised after the fact. Everything is re-sorted, because a recorded
  * bar can land before, between or after the fetched ones.
  *
+ * Except on 31 December, YTD's first point: that is the day's CLOSE
+ * (Davies, 2026-12-24), and a day's last print is an after-hours one. There
+ * a recorded bar only stands in for a close nobody sent: a holding with no
+ * fetched bar by then (a fund, a `.PVT`), or one that trades every day and
+ * is missing that day's (Yahoo leaves crypto's last day blank for hours).
+ *
  * Returns a NEW map; the input is not mutated (the caller's `hist` is
  * React state and is also what the chart cache holds).
  *
@@ -199,6 +206,7 @@ export function mergeRecordedBars(hist, rows, rangeKey, startMs = 0) {
   }
   if (Object.keys(recorded).length === 0) return hist;
 
+  const yearEnd = rangeKey === 'YTD' && startMs > 0 ? new Date(startMs).toISOString().slice(0, 10) : null;
   /** @type {Record<string, Array<{date: string, close: number}>>} */
   const out = { ...hist };
   for (const [ticker, byDate] of Object.entries(recorded)) {
@@ -208,7 +216,11 @@ export function mergeRecordedBars(hist, rows, rangeKey, startMs = 0) {
     for (const bar of base) {
       if (bar && typeof bar.date === 'string') merged.set(bar.date, bar);
     }
-    for (const [date, close] of byDate) merged.set(date, { date, close });
+    const everyDay = isCrypto(ticker) || isStrategyHolding(ticker);
+    const hasYearEnd = yearEnd != null && base.some((b) => (everyDay ? b?.date === yearEnd : b?.date <= yearEnd));
+    for (const [date, close] of byDate) {
+      if (date !== yearEnd || !hasYearEnd) merged.set(date, { date, close });
+    }
     out[ticker] = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
   return out;

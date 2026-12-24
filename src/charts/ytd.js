@@ -459,7 +459,7 @@ export function perfRowFilter(data, rangeKey, extendedHours, variant) {
 export function anchorDateFor(rangeKey, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
   if (rangeKey === '1D')  return today;
-  if (rangeKey === 'YTD') return `${now.getFullYear()}-01-01`;
+  if (rangeKey === 'YTD') return `${now.getUTCFullYear()}-01-01`;
   // Approximate calendar-day cutoffs. The chart's actual leftmost data
   // point is whatever the fetched series starts at; this only affects the
   // pre-anchor / in-range classification of lots, so daily granularity
@@ -469,11 +469,42 @@ export function anchorDateFor(rangeKey, now = new Date()) {
   return cutoff.toISOString().slice(0, 10);
 }
 
+/**
+ * YTD's window out of the benchmark's daily bars: last year's last close, dated 31 December, then the year's own bars.
+ *
+ * YTD counts from the 31 December close (Davies, 2026-12-24). Until then it started at the first session's close, so that
+ * session's move was in neither line, and from 1 January to the second session (the 5th, in 2027) the window held fewer than
+ * the two bars a line needs and both tabs drew nothing. The close is dated 31 December whatever day the market last traded
+ * (the 29th, in a year that ends on a Sunday): the book is read at that date, so what was bought or paid in on the days
+ * between is last year's too.
+ *
+ * While the year has no bar yet (New Year's Day, the weekend after it, the first session before its open, or rows fetched
+ * before it) the second point is today, at `lastPrice` when the caller has the benchmark's quote and at that same close when
+ * it does not: the last price known, as everywhere else. With no bar of the year before (rows fetched before the chart
+ * function sent one, a listing of this year) the window is the year's bars alone, as it was.
+ *
+ * @param {Array<{date: string, close: number}>} bars  ascending
+ * @param {Date} [now]
+ * @param {number | null} [lastPrice]
+ * @returns {Array<{date: string, close: number}>}
+ */
+export function ytdWindow(bars, now = new Date(), lastPrice = null) {
+  const jan1 = anchorDateFor('YTD', now);
+  const ofYear = bars.filter((b) => b.date >= jan1);
+  const prior = bars.filter((b) => b.date < jan1).pop();
+  if (!prior) return ofYear;
+  const out = [{ date: `${now.getUTCFullYear() - 1}-12-31`, close: prior.close }, ...ofYear];
+  if (ofYear.length === 0) {
+    out.push({ date: now.toISOString().slice(0, 10), close: lastPrice != null && lastPrice > 0 ? lastPrice : prior.close });
+  }
+  return out;
+}
+
 // The Yahoo-Finance-equivalent YTD formula:
 //
 //   For each lot (date, shares, cost) in each non-cash holding:
 //
-//     basis_price = (lot.date < yearStartDate) ? <Jan-1 close>          // pre-year lot
+//     basis_price = (lot.date < yearStartDate) ? <31 December close>    // pre-year lot
 //                                              : lot.cost                // year lot
 //     value_price = close(ticker, d)                                     // historical close
 //                  | live marketData price (only on the chart's last point)
@@ -483,9 +514,10 @@ export function anchorDateFor(rangeKey, now = new Date()) {
 //             ────────────────────────────────────────────────── × 100
 //                       Σ shares × basis_price
 //
-// Pre-year lots whose ticker has no Jan-1 close are SKIPPED (we don't guess
-// a basis), so the chart shows YTD% over the holdings we actually have data
-// for rather than including a misleading number.
+// A pre-year lot whose ticker has no close by 31 December takes its first
+// known one, and with no history at all it counts flat. The drawn line's
+// first point is that same close (`ytdWindow`), so its value there IS the
+// basis and the line starts at 0 % by the formula, not by the rebase.
 
 /**
  * Build per-ticker historical series + anchor price from a raw hist map

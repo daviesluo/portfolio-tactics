@@ -27,6 +27,7 @@ import {
   filterToLast24h,
   panelRangeLabel,
   resampleToSlots,
+  ytdWindow,
 } from './ytd.js';
 import { pointerToDataIndex, parseChartDateUTC, findRegularCloseIdx, findRegularOpenIdx } from './chart_geometry.js';
 import { depositSeries } from './deposit_series.js';
@@ -428,7 +429,7 @@ function barsOnHand(entries, rangeKey, spSymbol, symbols) {
 
 // YTD performance chart: portfolio % return vs S&P 500, computed from
 // per-lot purchase history + historical closes (Yahoo Finance),
-// normalised from the first trading day of the calendar year.
+// from last year's 31 December close.
 /**
  * `view` picks WHICH pair of lines the shared pipeline draws:
  *   'sp'         — portfolio % vs S&P 500 %, both rebased to 0 %.
@@ -1028,17 +1029,23 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   const windowSlots = rangeKey === '3M'
     ? fourHourSlots(rangeStartMs('3M', Date.now()), Date.now())
     : null;
+  /** A fetched series' own points inside the window. YTD's first is last year's last close (`ytdWindow`).
+   * @param {any[]} bars @param {number | null} [lastPrice] */
+  const inWindow = (bars, lastPrice = null) => (rangeKey === 'YTD'
+    ? ytdWindow(bars, new Date(), lastPrice)
+    : bars.filter(p => p.date >= anchorDate));
   let spWindow = rangeKey === '1D'
     ? allSp                                  // already trimmed at fetch time
     : windowSlots
       ? resampleToSlots(allSp, windowSlots)
-      : allSp.filter(p => p.date >= anchorDate);
+      // Before the year's first bar YTD's second point is the benchmark now, at the Market Conditions card's price.
+      : inWindow(allSp, quoteDayMove(marketData?.[spSymbol], spSymbol, false).price);
   let hasSp = spWindow.length >= 2;
   if (!hasSp) {
     let bestKey = null, bestLen = 0;
     for (const [k, s] of Object.entries(hist || {})) {
       if (k === spSymbol || !Array.isArray(s)) continue;
-      const slice = rangeKey === '1D' ? s : s.filter(p => p.date >= anchorDate);
+      const slice = rangeKey === '1D' ? s : inWindow(s);
       if (slice.length > bestLen) { bestLen = slice.length; bestKey = k; }
     }
     if (!bestKey || bestLen < 2) {
@@ -1052,9 +1059,12 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
       ? (sessionBasis ? filterToLast24h(fallbackSeries) : fallbackSeries)
       : windowSlots
         ? resampleToSlots(fallbackSeries, windowSlots)
-        : fallbackSeries.filter(p => p.date >= anchorDate);
+        : inWindow(fallbackSeries);
   }
-  const yearStartDate = spWindow[0].date;
+  // YTD from last year's close: a lot dated by that day is measured from the close, one bought in the year from its cost
+  // on its date (`yearStartDate`, 1 January), and a holding with no usable ledger is owned from the first point.
+  const yearEnd = rangeKey === 'YTD' && spWindow[0].date < anchorDate ? spWindow[0].date : null;
+  const yearStartDate = yearEnd ? anchorDate : spWindow[0].date;
   const todayMs = Date.now();
 
   // marketData (parent state) only carries indices / forex tickers
@@ -1173,7 +1183,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
     const liveAnchorDate = edgeDate ?? (tail.length > 0 ? tail[tail.length - 1] : lastSpDate);
     const ytdOpts = {
       portfolio, tickerSeries, marketData: tickerMarketData,
-      yearStart: anchorDate, yearStartDate, todayMs, liveAnchorDate, useExt, fxToUSD,
+      yearStart: yearEnd ?? anchorDate, yearStartDate, todayMs, liveAnchorDate, useExt, fxToUSD,
       shutAfter: !extendedHours && tail.length > 0 ? lastSpDate : null, movesWhenShut: isStrategyHolding,
       // No forced previous-close basis, on any range.
       //
@@ -1415,7 +1425,9 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   // bars, not something anyone wrote down at the time. Draw it faded,
   // with a dotted rule at the handover, and mark its crosshair readings
   // with a `~`. -1 means the whole window is one or the other.
-  const splitIdx = isInv ? provenanceSplitIndex(lineA, recordedFrom, (d) => parseChartDateUTC(d).getTime()) : -1;
+  // A YTD point is its day's close, so a day the recorder ran is recorded from the start of the window (31 December's too).
+  const dayMs = rangeKey === 'YTD' ? 86_399_999 : 0;
+  const splitIdx = isInv ? provenanceSplitIndex(lineA, recordedFrom, (d) => parseChartDateUTC(d).getTime() + dayMs) : -1;
   const hasDerivedHead = splitIdx > 0;
   // The two segments overlap by one point so the line has no visual gap
   // at the handover.

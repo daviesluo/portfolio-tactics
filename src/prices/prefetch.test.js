@@ -266,3 +266,31 @@ describe('prefetchAllChartData preloads the private-module holdings', () => {
     expect(chartTickers).not.toContain('a private slot');
   });
 });
+
+// On the old code 1 January's YTD answer was empty, an empty answer is not stored, and every load asked for the whole book again.
+describe('YTD over New Year is asked for once, then read from the store', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('1 January: the first load stores last year\'s closes for every ticker, the second asks nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-01T12:00:00Z'));
+    /** @type {string[]} */
+    const asked = [];
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = new URL(String(url));
+      if (!u.pathname.endsWith('/chart')) return /** @type {any} */ ({ ok: true, json: async () => ({}) });
+      const tickers = (u.searchParams.get('tickers') || '').split(',');
+      if (u.searchParams.get('range') === 'ytd') asked.push(...tickers);
+      const bars = [{ date: '2026-12-30', close: 198, volume: 1 }, { date: '2026-12-31', close: 200, volume: 1 }];
+      return /** @type {any} */ ({ ok: true, json: async () => Object.fromEntries(tickers.map((t) => [t, bars])) });
+    }));
+    const { prefetchAllChartData } = await import('./prefetch.js');
+    const { YtdStore: store } = await import('./chart_store.js');   // the instance prefetch.js writes (an earlier test reset the modules)
+    const load = () => prefetchAllChartData({ tickers: ['NVDA', 'GOOG'], spSymbol: '^GSPC', extendedHours: false, phase: 'overnight' });
+    await load();
+    expect(asked.sort()).toEqual(['GOOG', 'NVDA', '^GSPC']);
+    expect(store.get('y2027|YTD:std|NVDA')?.data.at(-1)).toMatchObject({ date: '2026-12-31', close: 200 });
+    asked.length = 0;
+    await load();
+    expect(asked).toEqual([]);
+  });
+});

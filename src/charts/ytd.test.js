@@ -7,7 +7,7 @@ import {
   buildTickerSeries, closeOn, ledgerFor, computeAt, ytdPct, bookScope,
   fetchParamsFor, maFetchParamsFor, RANGES, RANGE_KEYS, MODAL_RANGE_KEYS, modalRangeKey,
   applyVariantFilter, windowSinceLastUsClose, windowBetweenLastTwoUsCloses,
-  filterToLastHours, filterToLast24h, fillVenueSessionGrid, resampleToSlots, ledgerMoment, bookAsOf,
+  filterToLastHours, filterToLast24h, fillVenueSessionGrid, resampleToSlots, ledgerMoment, bookAsOf, anchorDateFor, ytdWindow,
 } from './ytd.js';
 import { netPosition } from '../portfolio/transactions.js';
 import { isUsTradingDateStr, usMarketHoursUtc } from '../prices/market_hours.js';
@@ -1290,5 +1290,55 @@ describe('ledgerMoment and bookAsOf — when an event is in the book, and when t
     // By its day alone (no `at`): in the book at 14:00 already, as before; nothing `later`.
     const daily = holding({ date: '2026-12-17', shares: 5, cost: 10 });
     expect(computeAt({ ...opts, portfolio: daily, date: '2026-12-17T14:00' })).toEqual({ value: 150, basis: 150, later: 0 });
+  });
+});
+
+// YTD counts from last year's [•] December close (Davies, [•]-[•]-[•]). Made-up book, worked by hand:
+//   ACME [•] bought in [•] at [•]: [•] December close [•] first session [•] now [•]; [•] more bought on [•] March at [•].
+//   $[•] cash. Basis [•] x [•] + [•] = [•] and [•] x [•] = [•] from [•] March.
+//   [•] Dec [•] ([•] %), [•] Jan [•] (+[•] %), now [•] x [•] + [•] = [•] on [•]: +[•] %.
+//   From the first session's close (until then): basis [•] [•] on [•] +[•] %.
+describe('ytdWindow: YTD\'s points, from the 31 December close', () => {
+  const bar = (/** @type {string} */ date, /** @type {number} */ close) => ({ date, close });
+  const SP = [bar('2025-12-30', 4980), bar('2025-12-31', 5000), bar('2026-01-02', 5050), bar('2026-04-27', 5500)];
+  const now = new Date('2026-04-27T21:00:00Z');
+
+  it('starts at last year\'s last close, and the book\'s value there is its basis', () => {
+    const win = ytdWindow(SP, now);
+    expect(win).toEqual([bar('2025-12-31', 5000), bar('2026-01-02', 5050), bar('2026-04-27', 5500)]);
+    const portfolio = { holdings: {
+      ACME: { shares: 12, lastPrice: 240, lots: [{ date: '2025-06-02', shares: 10, cost: 150 }, { date: '2026-03-02', shares: 2, cost: 220 }] },
+      CASH: { shares: 1, lastPrice: 500, isCash: true },
+    } };
+    const tickerSeries = buildTickerSeries({
+      ACME: [bar('2025-12-31', 200), bar('2026-01-02', 210), bar('2026-04-27', 240)],
+    }, anchorDateFor('YTD', now), 'YTD', {}, false, true);
+    const at = (/** @type {string} */ date) => computeAt({
+      date, portfolio, tickerSeries, marketData: {}, yearStart: win[0].date, yearStartDate: anchorDateFor('YTD', now),
+      todayMs: now.getTime(), liveAnchorDate: '2026-04-27', useExt: false, fxToUSD: () => 1,
+    });
+    expect(at('2025-12-31')).toMatchObject({ value: 2500, basis: 2500 });
+    expect(ytdPct(at('2026-01-02'))).toBeCloseTo(4, 6);
+    expect(at('2026-04-27')).toMatchObject({ value: 3380, basis: 2940 });
+    expect(ytdPct(at('2026-04-27'))).toBeCloseTo(14.9660, 3);
+  });
+
+  it('the close is 31 December\'s whatever day the market last traded, and the year is the UTC one', () => {
+    // 2028 ends on a Sunday: its last session is Friday the 29th.
+    expect(ytdWindow([bar('2028-12-29', 100), bar('2029-01-02', 101)], new Date('2029-01-02T22:00:00Z'))[0]).toEqual(bar('2028-12-31', 100));
+    expect(anchorDateFor('YTD', new Date('2026-12-31T23:59:59Z'))).toBe('2026-01-01');
+    expect(anchorDateFor('YTD', new Date('2027-01-01T00:00:00Z'))).toBe('2027-01-01');
+  });
+
+  it('before the year\'s first bar the second point is today, at the quote or that same close', () => {
+    const old = [bar('2026-12-30', 4990), bar('2026-12-31', 5000)];
+    const day1 = new Date('2027-01-01T00:30:00Z');
+    expect(ytdWindow(old, day1)).toEqual([bar('2026-12-31', 5000), bar('2027-01-01', 5000)]);
+    expect(ytdWindow(old, day1, 5030)[1]).toEqual(bar('2027-01-01', 5030));
+  });
+
+  it('with no bar of the year before, the year\'s own bars alone; with none at all, nothing', () => {
+    expect(ytdWindow(SP.slice(2), now)).toEqual(SP.slice(2));
+    expect(ytdWindow([], now)).toEqual([]);
   });
 });
