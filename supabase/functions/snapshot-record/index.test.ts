@@ -12,6 +12,7 @@ import {
   handle,
   isUsOvernightSession,
   isUsRegularSession,
+  usBrokerPriceStill,
   mergePriceMaps,
   recordablePrice,
   recordsT212Price,
@@ -224,7 +225,30 @@ Deno.test("isUsRegularSession: an early close ends the session at 13:00 ET", () 
 
 Deno.test("recordablePrice: after an early close the late session's print, not the frozen 13:00 close", () => {
   assertEquals(recordablePrice({ lastPrice: 180, extPrice: 181.2 }, undefined, EARLY_CLOSE_LATE), 181.2);
-  assertEquals(recordablePrice({ lastPrice: 180, extPrice: 181.2 }, 181.4, EARLY_CLOSE_LATE), 181.4); // T212 still wins
+  assertEquals(recordablePrice({ lastPrice: 180, extPrice: 181.2 }, 181.4, EARLY_CLOSE_LATE), 181.4); // a broker price it is given still wins; `buildPriceRow` gives it none that stands still
+});
+
+Deno.test("usBrokerPriceStill: the late session of an early close and every hour nothing US trades; no hour the broker quotes", () => {
+  const still = (iso: string) => usBrokerPriceStill(new Date(iso));
+  // Christmas Eve 2026, a Thursday: open, then from 13:00 ET through the holiday and the weekend to Sunday 20:00 ET.
+  assertEquals(["2026-12-24T09:00:00Z", "2026-12-24T14:35:00Z", "2026-12-24T17:59:00Z"].map(still), [false, false, false]);
+  assertEquals(["2026-12-24T18:00:00Z", "2026-12-24T21:55:00Z", "2026-12-24T22:30:00Z", "2026-12-25T01:30:00Z", "2026-12-25T15:00:00Z",
+    "2026-12-26T02:00:00Z", "2026-12-27T15:00:00Z", "2026-12-28T00:55:00Z"].map(still), Array(8).fill(true));
+  assertEquals(["2026-12-28T01:00:00Z", "2026-12-28T08:00:00Z", "2026-12-28T10:00:00Z", "2026-12-28T22:00:00Z", "2026-12-29T01:30:00Z"].map(still), Array(5).fill(false));
+  // An ordinary weekend: from Friday 20:00 ET.
+  assertEquals(["2026-12-19T00:55:00Z", "2026-12-19T01:00:00Z"].map(still), [false, true]);
+});
+
+Deno.test("buildPriceRow: after an early close a US holding is recorded at the late session's price, not the broker's frozen close (2026-12-24)", () => {
+  // Made-up prices in the shape of that afternoon: the broker still at the 13:00 close, Yahoo's after-hours print 2 % under it.
+  const quotes = { ACME: { lastPrice: 100, extPrice: 98 }, "IWDA.L": { lastPrice: 110 }, "AIR.PA": { lastPrice: 5 } };
+  const row = (iso: string, broker = 100) => buildPriceRow(["ACME", "AIR.PA", "IWDA.L"], quotes, { ACME: broker, "IWDA.L": 111 }, new Date(iso));
+  const want = { ACME: 98, "IWDA.L": 111, "AIR.PA": 5 };
+  // 14:00 ET that day, its evening (17:30 ET), the night no session runs, Christmas Day, the weekend's night.
+  for (const iso of ["2026-12-24T19:00:00Z", "2026-12-24T22:30:00Z", "2026-12-25T02:00:00Z", "2026-12-25T15:00:00Z", "2026-12-27T07:00:00Z"]) assertEquals(row(iso), want, iso);
+  // The night that leads into Monday, and Monday's own hours: the broker's live quote again.
+  assertEquals(row("2026-12-28T01:30:00Z", 97), { ACME: 97, "IWDA.L": 111 });
+  assertEquals(row("2026-12-28T22:00:00Z", 97).ACME, 97);
 });
 
 Deno.test("handle: the bearer, then the call's beat, then the recording; a wrong bearer writes no beat (0075)", async () => {

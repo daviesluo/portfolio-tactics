@@ -17,6 +17,11 @@ export function readBoardStrategies(_r: Rest): Promise<unknown[]> {
   return Promise.resolve([]);
 }
 
+/** What one card of the board shows beside its cash (`prices?action=strategies`): none. */
+export function readKeeperMoney(_r: Rest): Promise<null> {
+  return Promise.resolve(null);
+}
+
 /** A holding's chart (`chart`): none. */
 export function readStrategyChart(_r: Rest, _ticker: string, _range: string, _interval: string, _nowMs: number): Promise<Array<{ date: string; close: number }> | null> {
   return Promise.resolve(null);

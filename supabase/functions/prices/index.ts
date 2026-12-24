@@ -7,7 +7,7 @@
 
 import { reportServerError } from "../_shared/ops.ts";
 import { verifyToken } from "../_shared/token.ts";
-import { readBoardStrategies } from "../_shared/board_strategies.ts";
+import { readBoardStrategies, readKeeperMoney } from "../_shared/board_strategies.ts";
 import { isUsTradingDay, usRegularCloseMin, US_REGULAR_CLOSE_MIN, US_REGULAR_OPEN_MIN } from "../_shared/us_market_calendar.ts";
 
 // `x-app-token` is advertised here BEFORE anything requires it, on
@@ -623,8 +623,10 @@ if (import.meta.main) Deno.serve(async (req: Request) => {
     // The board's two private-module holdings (the two centre-backs; _shared/board_strategies.ts):
     // their units, cost, NAV and deposits, the numbers the board shows to either role, and nothing of the Agents page.
     if (url.searchParams.get("action") === "strategies") {
-      const strategies = await readBoardStrategies({ url: SUPABASE_URL, key: SERVICE_KEY }).catch(() => null);
-      return new Response(JSON.stringify(strategies ? { strategies } : { strategies: [], error: "unread" }), {
+      // a private slot's money for the goalkeeper's card goes with them, as one more entry that is no holding (`readKeeperMoney`).
+      const db = { url: SUPABASE_URL, key: SERVICE_KEY };
+      const [strategies, keeper] = await Promise.all([readBoardStrategies(db).catch(() => null), readKeeperMoney(db).catch(() => null)]);
+      return new Response(JSON.stringify(strategies ? { strategies: keeper ? [...strategies, keeper] : strategies } : { strategies: [], error: "unread" }), {
         headers: { ...CORS, "Content-Type": "application/json" },
       });
     }

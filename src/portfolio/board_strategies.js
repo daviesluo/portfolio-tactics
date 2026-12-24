@@ -23,6 +23,21 @@ export function withBoardStrategies(portfolio, _strategies) {
   return portfolio;
 }
 
+/** An answer with what the last one held beside it: the answer. @param {any[]} list @param {any[] | null | undefined} _last */
+export function withLastKeeper(list, _last) {
+  return list;
+}
+
+/**
+ * The positions the tactics board draws: as they are, nothing is added here.
+ * @template P
+ * @param {P} positions @param {any[] | null | undefined} _strategies @param {any} _marketData
+ * @returns {P}
+ */
+export function withKeeperMoney(positions, _strategies, _marketData) {
+  return positions;
+}
+
 /**
  * The tickers the board's load preloads: the book's holdings less cash, none added here.
  * @param {Record<string, any> | null | undefined} holdings @param {any[] | null | undefined} _strategies

@@ -149,7 +149,7 @@ import { reportError } from './ops_error.js';
 import { isStrategyHolding, isUsEquity } from '../prices/ticker_class.js';
 import { fetchTrading212Holdings, fetchTrading212Orders, fetchTrading212Dividends, syncTrading212History, applyTrading212Answer, stripClosedFromPositions, heldAwaitingFills } from '../portfolio/trading212.js';
 import { applyFillLedgers, dividendEventsByTicker, fillCurrencyConflicts, withClosedFromFills, withDividendCosts } from '../portfolio/t212_fills.js';
-import { boardStrategiesOf, fetchBoardStrategies, preloadTickers, withBoardStrategies, withoutBoardStrategies } from '../portfolio/board_strategies.js';
+import { boardStrategiesOf, fetchBoardStrategies, preloadTickers, withBoardStrategies, withKeeperMoney, withLastKeeper, withoutBoardStrategies } from '../portfolio/board_strategies.js';
 import { fetchOvernightSeries } from '../prices/overnight_intraday.js';
 
 // The last resort: a render-time crash no surface's own boundary caught (one in the board's own frame) shows a readable
@@ -1064,8 +1064,9 @@ function Board({ isReadOnly, agents = false }) {
     fetchTrading212Dividends().then(takeDividends);
     // The board's private-module holdings, the same way: a failed read keeps the last ones. Kept as a promise for the preload below,
     // which waits on it only when the board had none kept (a first visit): their charts are preloaded on that load too.
-    const strategiesRead = fetchBoardStrategies().then((list) => {
-      if (!list) return null;
+    const strategiesRead = fetchBoardStrategies().then((answer) => {
+      if (!answer) return null;
+      const list = withLastKeeper(answer, boardStrategies);
       setBoardStrategies(list);
       Storage.saveBoardStrategies(list);
       return list;
@@ -1804,7 +1805,7 @@ function Board({ isReadOnly, agents = false }) {
           />
         ) : (
           <Pitch
-            metrics={metrics}
+            metrics={{ positions: withKeeperMoney(metrics.positions, portfolio?._isDemo ? null : boardStrategies, marketData) }}
             captainTicker={captainTicker}
             hotMoverTicker={hotMoverTicker}
             hotMoverPosKey={hotMoverPosKey}

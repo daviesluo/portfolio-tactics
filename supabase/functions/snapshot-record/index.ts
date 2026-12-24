@@ -154,6 +154,22 @@ export function isUsOvernightSession(at: Date): boolean {
   return minutes >= US_SESSION.overnight || minutes < US_SESSION.premarket;
 }
 
+/**
+ * Whether Trading 212's price of a US listing stands still at `at`: nothing US is trading (a weekend, a holiday, the
+ * evening before one, from a late session's end to 20:00 ET), or it is the late session of an early close, which the
+ * broker does not quote. On 2026-11-27 its prices froze at the 13:00 close until Sunday 20:00 ET, and on 2026-12-24 again,
+ * while the late session traded to 17:00: the recorded line lay flat at the close and dropped straight down at the board's
+ * live point, which is Yahoo's (Davies, 2026-12-24: "这个线是不是有问题 怎么直线掉"). The board takes the broker's price only
+ * while the overnight runs (`applyBrokerExtPrices`, src/portfolio/live_quotes.js); here it is not recorded while it stands still.
+ */
+export function usBrokerPriceStill(at: Date): boolean {
+  if (shouldRecord(at)) return false;
+  const { weekday, minutes } = etParts(at);
+  if (weekday === 0 || weekday === 6 || isUsMarketHolidayAt(at)) return true;
+  const close = usRegularCloseMinAt(at);
+  return minutes < US_SESSION.premarket || minutes >= (close < US_SESSION.close ? close : US_SESSION.post);
+}
+
 // The two listings outside the US whose price the board takes from Trading 212 at every hour: its own list is
 // `T212_LIVE_PRICE_TICKERS` in `src/portfolio/trading212.js`, and the two must name the same tickers
 // (`src/portfolio/trading212.test.js` holds them to each other).
@@ -298,7 +314,10 @@ export function recordablePrice(
   // Recording nothing is the honest answer. A ticker absent from the
   // row leaves the chart on the overnight recorder's own series, which
   // is the authoritative overnight source anyway.
-  if (isUsOvernightSession(at)) return null;
+  //
+  // Unless nothing US is trading at that hour (`usBrokerPriceStill`: a weekend's or a holiday's night): the after-hours
+  // price is then the last there is, and what the board shows.
+  if (isUsOvernightSession(at) && !usBrokerPriceStill(at)) return null;
   const rth = isUsRegularSession(at);
   if (!rth && typeof quote?.extPrice === "number" && quote.extPrice > 0 && inUnits(quote.extPrice)) return quote.extPrice;
   if (typeof quote?.lastPrice === "number" && quote.lastPrice > 0 && inUnits(quote.lastPrice)) return quote.lastPrice;
@@ -338,8 +357,11 @@ export function buildPriceRow(
   boardPrices: Record<string, number> = {},
 ): Record<string, number> {
   const out: Record<string, number> = {};
+  const still = usBrokerPriceStill(at);
   for (const t of tickers) {
-    const px = recordablePrice(quotes[t], t212Prices[t], at, boardPrices[t]);
+    // A US listing's broker price that stands still is no quote (the two London ETFs keep theirs: their own exchange's).
+    const broker = still && !BOARD_T212_PRICED.has(t) ? undefined : t212Prices[t];
+    const px = recordablePrice(quotes[t], broker, at, boardPrices[t]);
     if (px != null) out[t] = px;
   }
   return out;
