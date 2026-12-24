@@ -9,7 +9,7 @@ export function AgentsModal({ onClose }) {
   return (
     <Modal onClose={onClose} size="lg">
       <header className="modal-head">
-        <div><h2 className="modal-title mono">Agents (beta)</h2></div>
+        <div><h2 className="modal-title mono">Strategies</h2></div>
         <div className="modal-head-actions">
           <button className="btn-ghost icon" onClick={onClose} aria-label="Close">✕</button>
         </div>

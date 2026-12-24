@@ -209,7 +209,7 @@ describe('Header ☰ menu', () => {
     renderHeader({ onOpenSectorsList });
     await user.click(screen.getByRole('button', { name: /Menu/i }));
     const items = screen.getAllByRole('menuitem').map(b => b.textContent);
-    expect(items).toEqual(['Holding list', 'Sectors list', 'Target price', 'Transaction history', 'Agents (beta)', 'iPhone widget']);
+    expect(items).toEqual(['Holding list', 'Sectors list', 'Target price', 'Transaction history', 'Strategies', 'iPhone widget']);
     await user.click(screen.getByRole('menuitem', { name: 'Sectors list' }));
     expect(onOpenSectorsList).toHaveBeenCalledTimes(1);
   });
@@ -244,12 +244,12 @@ describe('Header ☰ menu', () => {
       await user.click(screen.getByRole('button', { name: /Menu/i }));
       return screen.getAllByRole('menuitem').map(b => b.textContent);
     };
-    expect(await menu({ isReadOnly: true, agents: false })).not.toContain('Agents (beta)');
-    expect(await menu({ isReadOnly: false, agents: undefined })).not.toContain('Agents (beta)');
-    expect(await menu({ isReadOnly: true, agents: true })).toEqual(['Holding list', 'Sectors list', 'Target price', 'Agents (beta)']);
+    expect(await menu({ isReadOnly: true, agents: false })).not.toContain('Strategies');
+    expect(await menu({ isReadOnly: false, agents: undefined })).not.toContain('Strategies');
+    expect(await menu({ isReadOnly: true, agents: true })).toEqual(['Holding list', 'Sectors list', 'Target price', 'Strategies']);
     const onOpenAgents = vi.fn();
     await menu({ isReadOnly: false, agents: true, onOpenAgents });
-    await user.click(screen.getByRole('menuitem', { name: 'Agents (beta)' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Strategies' }));
     expect(onOpenAgents).toHaveBeenCalledTimes(1);
   });
 });

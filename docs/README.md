@@ -87,7 +87,7 @@ the sidebar with performance, market conditions and upcoming earnings.
 - **Installs as an app** on iOS and Android, works offline, and tells you
   when a new version is out.
 
-The live site also has an Agents page, where I run my own trading
+The live site also has a Strategies page, where I run my own trading
 experiments. That part is private and is not in this repository. The
 code here has a small stub in its place, so the app still builds and
 runs without it.
@@ -144,7 +144,7 @@ recorded when nobody has the page open.
 ## About this repository
 
 I develop the site in a private repository. This one is a public copy
-of everything except the Agents part, with its history, updated on
+of everything except the Strategies part, with its history, updated on
 every push. Commit messages about private work read "Update …" here,
 and some figures from my own account are written `[•]`.
 

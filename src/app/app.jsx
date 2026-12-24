@@ -1982,8 +1982,8 @@ function Board({ isReadOnly, agents = false }) {
       )}
 
       {showAgents && agents && (
-        <ModalBoundary name="agents" title="Agents (beta)" bodyClass="ag-body" onClose={() => setShowAgents(false)}>
-          <React.Suspense fallback={<ModalFrame title="Agents (beta)" bodyClass="ag-body" onClose={() => setShowAgents(false)} />}>
+        <ModalBoundary name="agents" title="Strategies" bodyClass="ag-body" onClose={() => setShowAgents(false)}>
+          <React.Suspense fallback={<ModalFrame title="Strategies" bodyClass="ag-body" onClose={() => setShowAgents(false)} />}>
             <AgentsModal
               hideValues={hideValues}
               onClose={() => setShowAgents(false)}

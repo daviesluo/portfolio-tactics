@@ -409,7 +409,7 @@ function Header({ metrics, marketData, marketDataReady, costsPending = false, so
 // ☰ overflow menu to the right of EDIT. Click to toggle a dropdown;
 // click-away / Escape closes it. Items: "Holding list", "Sectors list",
 // "Target price" (analyst targets per holding) + "Transaction history",
-// then "Agents" (the crypto strategies page) and "iPhone widget" (its setup).
+// then "Strategies" (called "Agents (beta)" until 2026-12-24, its code still agents*) and "iPhone widget" (its setup).
 // Available in both view + edit mode, read-only included (every page
 // behind the menu is view-only) — except Transaction history, which a
 // read-only viewer does not get: every buy and sell with its date and
@@ -469,7 +469,7 @@ function HeaderMenu({ isReadOnly = false, agents = false, onOpenHoldingsList, on
               className="header-menu-item"
               role="menuitem"
               onClick={() => { setOpen(false); onOpenAgents && onOpenAgents(); }}
-            >Agents (beta)</button>
+            >Strategies</button>
           )}
           {!isReadOnly && (
             <button

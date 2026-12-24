@@ -9,7 +9,6 @@
 // and nothing else. A tap on the widget refreshes it at once. By itself it asks to be refreshed every five minutes, and iOS
 // decides when it is; the age at the top counts by itself in between, from the moment the prices were read.
 
-const SITE = 'https://daviesluo.com';
 const NUMBERS = 'https://flmvxigozjuizpckllvk.supabase.co/functions/v1/widget';
 const KEY = 'daviesluo-widget-key';
 const KEY_SHAPE = /^dpw_[A-Za-z0-9_-]{43}$/;
@@ -270,7 +269,7 @@ function fittedChanges(s, n, width) {
   return { ...s, value: s.value * k, percent: s.percent * k };
 }
 
-/** STOCKS or AGENTS: its name, and under it the day's change, the amount with the percent beside it or the percent alone. */
+/** STOCKS or STRATEGIES: its name, and under it the day's change, the amount with the percent beside it or the percent alone. */
 function dayChange(to, name, c, sizes, withAmount) {
   const col = column(to), colour = colourOf(c.pct);
   write(col, name, mono(sizes.label), new Color(SOFT));
@@ -305,7 +304,7 @@ function paint(w, family, n) {
     const r = row(w);
     dayChange(r, 'STOCKS', n.stocks, s, false);
     r.addSpacer();
-    dayChange(r, 'AGENTS', n.agents, s, false);
+    dayChange(r, 'STRATEGIES', n.agents, s, false);
     return;
   }
   const large = family === 'large';
@@ -332,7 +331,7 @@ function paint(w, family, n) {
     const r = row(w), fit = fittedChanges(s, n, (inW - 14) / 2);
     dayChange(r, 'STOCKS', n.stocks, fit, true);
     r.addSpacer();
-    dayChange(r, 'AGENTS', n.agents, fit, true);
+    dayChange(r, 'STRATEGIES', n.agents, fit, true);
     return;
   }
   const body = row(w), chartW = Math.round(inW * 0.55), between = Math.round(inW * 0.065);
@@ -346,7 +345,7 @@ function paint(w, family, n) {
   const right = column(body);
   dayChange(right, 'STOCKS', n.stocks, fit, true);
   right.addSpacer(Math.round(10 * f.k));
-  dayChange(right, 'AGENTS', n.agents, fit, true);
+  dayChange(right, 'STRATEGIES', n.agents, fit, true);
   body.addSpacer();
   w.addSpacer();
 }
@@ -360,11 +359,11 @@ function build(family, state) {
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MS);
   if (state.numbers) {
     // One stack over the whole widget, so a tap anywhere runs the script again in place (Davies, 2026-12-24: it opened the
-    // site). Scriptable has had `setAction` since 1.8; before that a tap can only open an address.
+    // site). Scriptable has had `setAction` since 1.8; before that a tap does what Edit Widget says under When Interacting.
+    // The widget is never given an address: one set would take the tap over from that choice and open the browser.
     w.setPadding(0, 0, 0, 0);
     const all = column(w);
     if (typeof all.setAction === 'function') all.setAction('Refresh', { id: 'refresh' });
-    else w.url = SITE;
     paint(all, family, state.numbers);
     return w;
   }
@@ -418,10 +417,13 @@ async function show(family) {
   else await w.presentMedium();
 }
 
+/** Whether this Scriptable can run the script at a tap without opening anything (1.8 and later). */
+const tapsInPlace = () => typeof new ListWidget().addStack().setAction === 'function';
+
 async function menu() {
   const a = new Alert();
   a.title = 'Portfolio widget';
-  a.message = runsInWords();
+  a.message = runsInWords() + '\n\n' + (tapsInPlace() ? 'A tap on the widget refreshes it in place.' : 'This Scriptable is older than 1.8: update it in the App Store, and a tap on the widget refreshes it in place.');
   a.addAction('Preview small');
   a.addAction('Preview medium');
   a.addAction('Preview large');
