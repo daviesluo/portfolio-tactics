@@ -34,6 +34,7 @@ const colourOf = (p) => { const r = Number(p.toFixed(2)); return r > 0 ? new Col
 
 const files = FileManager.local();
 const LAST = files.joinPath(files.libraryDirectory(), 'daviesluo-widget.json');
+const RUNS = files.joinPath(files.libraryDirectory(), 'daviesluo-widget-runs.json');
 
 const savedKey = () => (Keychain.contains(KEY) ? Keychain.get(KEY) : null);
 const forget = () => { if (files.fileExists(LAST)) files.remove(LAST); };
@@ -48,6 +49,26 @@ function numbersOf(text) {
 
 function lastAnswer() {
   try { return files.fileExists(LAST) ? numbersOf(files.readString(LAST)) : null; } catch { return null; }
+}
+
+// ---- How far each of the widget's runs came, the newest last: written before each step, so a run iOS stopped halfway says
+// where, and a gap says iOS started none. The script's menu in the app shows them.
+
+function lastRuns() {
+  try { const r = JSON.parse(files.readString(RUNS)); return Array.isArray(r) ? r : []; } catch { return []; }
+}
+
+const older = config.runsInWidget ? lastRuns().slice(-11) : [], began = Date.now();
+let said = '';
+function step(word) {
+  if (!config.runsInWidget) return;
+  try { files.writeString(RUNS, JSON.stringify([...older, [began, word]])); } catch { /* the widget matters more */ }
+}
+
+function runsInWords() {
+  const two = (n) => String(n).padStart(2, '0');
+  const lines = lastRuns().slice(-6).reverse().map(([at, word]) => { const d = new Date(at); return `${two(d.getHours())}:${two(d.getMinutes())}  ${word}`; });
+  return lines.length ? 'The widget\u2019s last runs:\n' + lines.join('\n') : 'The widget has not run yet.';
 }
 
 /** Asks the server: `numbers` when it answered them, `refused` when the key is not the one that works, else neither. */
@@ -65,8 +86,12 @@ async function ask(key) {
 /** What the widget has to show: the numbers, or the one line said in their place. */
 async function read() {
   const key = savedKey();
+  if (!key) said = 'no key';
   if (!key) return { line: 'Open Scriptable and run this script to add your key.' };
+  step('stopped while asking');
   const a = await ask(key);
+  said = a.numbers ? 'new numbers' : a.refused ? 'the key has ended' : a.reached ? 'the server had none' : 'no connection';
+  step('stopped while drawing, ' + said);
   if (a.numbers) {
     try { files.writeString(LAST, JSON.stringify(a.numbers)); } catch { /* shown all the same */ }
     return { numbers: a.numbers };
@@ -134,24 +159,34 @@ function curve(series, w, h) {
   g.opaque = false;
   g.respectScreenScale = true;
 
-  // Under the line, fading to nothing at the foot: bands a point high, each the part of the area inside it.
+  // Under the line, fading to nothing at the foot: bands a point high, each the part of the area inside it. Every Point is an
+  // object of the app's, and iOS stops a widget that takes too much memory, so a band keeps the corners alone: of a run along
+  // one of its edges, the first and the last: under 1,000 points in the small size, from 6,300 (2026-12-24).
   const from = Math.floor(Math.min(...points.map((p) => p[1])));
   for (let y0 = from; y0 < h; y0++) {
     const y1 = Math.min(h, y0 + 1);
     if (points.every((p) => p[1] >= y1)) continue;
     const band = new Path();
     band.move(new Point(points[0][0], y1));
-    let before = null;
+    let before = null, edgeAt = y1, held = null;
+    const corner = (cx, cy) => {
+      if (cy === edgeAt && (cy === y0 || cy === y1)) { held = [cx, cy]; return; }
+      if (held) band.addLine(new Point(held[0], held[1]));
+      held = null;
+      edgeAt = cy;
+      band.addLine(new Point(cx, cy));
+    };
     for (const p of points) {
       // The line crosses the band's edges between two points: the crossings are corners of the band's shape too.
       if (before) {
         for (const edge of (p[1] > before[1] ? [y0, y1] : [y1, y0])) {
-          if ((before[1] - edge) * (p[1] - edge) < 0) band.addLine(new Point(before[0] + ((edge - before[1]) / (p[1] - before[1])) * (p[0] - before[0]), edge));
+          if ((before[1] - edge) * (p[1] - edge) < 0) corner(before[0] + ((edge - before[1]) / (p[1] - before[1])) * (p[0] - before[0]), edge);
         }
       }
-      band.addLine(new Point(p[0], Math.min(y1, Math.max(y0, p[1]))));
+      corner(p[0], Math.min(y1, Math.max(y0, p[1])));
       before = p;
     }
+    if (held) band.addLine(new Point(held[0], held[1]));
     band.addLine(new Point(points[points.length - 1][0], y1));
     band.closeSubpath();
     g.addPath(band);
@@ -380,6 +415,7 @@ async function show(family) {
 async function menu() {
   const a = new Alert();
   a.title = 'Portfolio widget';
+  a.message = runsInWords();
   a.addAction('Preview small');
   a.addAction('Preview medium');
   a.addAction('Preview large');
@@ -398,7 +434,14 @@ async function menu() {
 
 if (config.runsInWidget) {
   const family = config.widgetFamily === 'small' || config.widgetFamily === 'large' ? config.widgetFamily : 'medium';
-  Script.setWidget(build(family, await read()));
+  step('stopped at the start');
+  try {
+    Script.setWidget(build(family, await read()));
+    step('done, ' + said);
+  } catch (e) {
+    step('error: ' + String(e && e.message || e).slice(0, 120));
+    throw e;
+  }
 } else if (savedKey()) {
   await menu();
 } else if (await askForKey()) {
