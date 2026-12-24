@@ -403,6 +403,17 @@ export function lotsFromOrders(orders, ticker) {
 // already in the right currency. Everything else keeps Yahoo's.
 const T212_LIVE_PRICE_TICKERS = new Set(['IWDA.L', 'VWRL.L']);
 
+/**
+ * A holding with the broker's own price as its last, for the two tickers above; any other, or with no price for it, as it is.
+ * @param {string} t @param {any} h @param {Record<string, number> | null | undefined} prices
+ */
+export function withBrokerPrice(t, h, prices) {
+  const px = T212_LIVE_PRICE_TICKERS.has(t) ? prices?.[t] : null;
+  if (typeof px !== 'number' || !(px > 0)) return h;
+  const pc = h.prevClose;
+  return { ...h, lastPrice: px, currency: 'USD', ...(typeof pc === 'number' && pc > 0 ? { dayPct: ((px - pc) / pc) * 100 } : {}) };
+}
+
 export function applyTrading212(holdings, t212Holdings, prices, today, orders) {
   if (!holdings) return holdings;
   const overlay = t212Holdings && typeof t212Holdings === 'object' ? t212Holdings : {};
@@ -508,14 +519,7 @@ export function applyTrading212(holdings, t212Holdings, prices, today, orders) {
     // the per-ticker tile % agrees with the price; currency is pinned USD
     // (the allow-list is USD-settling). Falls back to the Yahoo lastPrice
     // when T212 has no live quote for the ticker.
-    const px = T212_LIVE_PRICE_TICKERS.has(t) ? (prices && prices[t]) : null;
-    if (typeof px === 'number' && px > 0) {
-      merged.lastPrice = px;
-      merged.currency = 'USD';
-      const pc = merged.prevClose;
-      if (typeof pc === 'number' && pc > 0) merged.dayPct = ((px - pc) / pc) * 100;
-    }
-    holdings[t] = merged;
+    holdings[t] = withBrokerPrice(t, merged, prices);
   }
   // `orders` deliberately does not mutate any other holding. Those
   // tickers can combine T212 with Robinhood / a hand-entered broker.

@@ -39,7 +39,7 @@ import {
   moneyTicks, fmtAxisMoney, fmtChipMoney, windowPct, provenanceSplitIndex,
 } from './investment_view.js';
 import { reportError } from '../app/ops_error.js';
-import { previousCloseValue, quoteDayMove, extPriceIsTrusted } from '../portfolio/metrics.js';
+import { previousCloseValue, quoteDayMove, bookQuotes } from '../portfolio/metrics.js';
 import { isStrategyHolding } from '../prices/ticker_class.js';
 import { fmtDayMonth, fmtMonth } from '../app/formatters.js';
 import {
@@ -1117,18 +1117,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
       || seriesDeps.some((d, i) => !Object.is(d, /** @type {any} */ (series).deps[i]))) {
     series = { deps: seriesDeps, val: (() => {
     /** @type {Record<string, {prevClose?:number, lastPrice?:number, extPrice?:number|null, dayPct?:number}>} */
-    const tickerMarketData = { ...marketData };
-    for (const [t, h] of Object.entries(portfolio.holdings || {})) {
-      if (h.isCash || t === 'CASH') continue;
-      tickerMarketData[t] = {
-        prevClose: h.prevClose,
-        lastPrice: h.lastPrice,
-        // The live point prices a holding at its extended-hours quote only where the board does (`extPriceIsTrusted`), so
-        // the right edge is PORTFOLIO: a quote the board rejected put it above or below by the gap (2026-12-21).
-        extPrice: extPriceIsTrusted(t, h) ? (h.extPrice ?? null) : null,
-        dayPct: h.dayPct,
-      };
-    }
+    const tickerMarketData = bookQuotes(portfolio.holdings, marketData);
 
     const useExt = !!(extendedHours && phase && phase !== "regular");
 

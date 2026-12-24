@@ -52,6 +52,23 @@ export function extPriceIsTrusted(t, h) {
 }
 
 /**
+ * Every holding's own quote by its ticker, beside `marketData`, as the 24H value line reads them (`computeAt`): an
+ * extended-hours price only where the board values the holding at it (`extPriceIsTrusted`), so the line's live end is
+ * PORTFOLIO: a quote the board rejected put it above or below by the gap (2026-12-21). The performance panel's and the home
+ * screen widget's.
+ * @param {Record<string, any> | null | undefined} holdings @param {Record<string, any> | null | undefined} marketData
+ */
+export function bookQuotes(holdings, marketData) {
+  /** @type {Record<string, any>} */
+  const out = { ...marketData };
+  for (const [t, h] of Object.entries(holdings || {})) {
+    if (h.isCash || t === 'CASH') continue;
+    out[t] = { prevClose: h.prevClose, lastPrice: h.lastPrice, extPrice: extPriceIsTrusted(t, h) ? (h.extPrice ?? null) : null, dayPct: h.dayPct };
+  }
+  return out;
+}
+
+/**
  * Aggregate every position in `portfolio` into `{ marketValue,
  * dayChange, unrlGL, positions: {[k]: ...}, fxMissingTickers }`.
  * The `players` array on each position has per-ticker USD-converted
@@ -65,7 +82,10 @@ export function extPriceIsTrusted(t, h) {
  * @param {{
  *   extended?: boolean,
  *   marketData?: Record<string, { lastPrice?: number }>,
+ *   now?: Date,
  * }} [opts]
+ *   `now`: the moment the prices are of, when it is not this one (the home screen widget values the last recording's):
+ *   whether a foreign exchange is open is asked of it.
  */
 /**
  * Whether the board's dollar figures wait for the exchange rates. Before the first market data has landed (a first
@@ -85,6 +105,7 @@ export function fxPendingOf(metrics, marketDataReady) {
 export const computeMetrics = (portfolio, opts = {}) => {
   const ext = !!opts.extended;
   const marketData = opts.marketData || {};
+  const now = opts.now ?? new Date();
   // `totalCost` carries cash at its value, so cash adds nothing to the G/L; `investedCost` is the holdings' cost alone,
   // the base of every UNREALIZED G/L percentage (Davies, 2026-10-08: cash is no part of that percentage).
   let marketValue = 0, totalCost = 0, investedCost = 0, dayChange = 0;
@@ -164,7 +185,7 @@ export const computeMetrics = (portfolio, opts = {}) => {
       // open). `foreignSessionIsOpen` is shared with the chart modal's
       // 1D anchor so the board and the modal can't disagree about
       // whether a foreign row is mid-session.
-      const foreignSuppress = ext && !isCash && isForeignListing(t) && !foreignSessionIsOpen(t);
+      const foreignSuppress = ext && !isCash && isForeignListing(t) && !foreignSessionIsOpen(t, now);
       // CN mutual funds (天天基金, 6-digit codes) have no intraday
       // session at all — their `gsz` is a once-daily NAV estimate, not
       // a live overnight trade — so they're suppressed unconditionally

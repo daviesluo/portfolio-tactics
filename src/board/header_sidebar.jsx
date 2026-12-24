@@ -182,7 +182,7 @@ function usdToCcyRate(ccy, marketData) {
 /** What a money cell of the scoreboard shows in a currency whose rate has not landed. */
 const CCY_PENDING = '—';
 
-function Header({ metrics, marketData, marketDataReady, costsPending = false, source, lastUpdated, isRefreshing, onRefresh, editMode, setEditMode, isReadOnly, extendedHours, onToggleExtended, viewMode, onToggleView, hideValues, onToggleHideValues, onOpenHoldingsList, onOpenSectorsList, onOpenTargetPrice = () => {}, onOpenTransactionHistory, agents = false, onOpenAgents }) {
+function Header({ metrics, marketData, marketDataReady, costsPending = false, source, lastUpdated, isRefreshing, onRefresh, editMode, setEditMode, isReadOnly, extendedHours, onToggleExtended, viewMode, onToggleView, hideValues, onToggleHideValues, onOpenHoldingsList, onOpenSectorsList, onOpenTargetPrice = () => {}, onOpenTransactionHistory, onOpenWidget = () => {}, agents = false, onOpenAgents }) {
   // Currency cycle for the scoreboard's PORTFOLIO number. Ephemeral
   // by design — every cold load starts on USD per the user's spec.
   // The button itself renders on every breakpoint; the
@@ -400,7 +400,7 @@ function Header({ metrics, marketData, marketDataReady, costsPending = false, so
             {editMode ? "✓ EDIT MODE" : "EDIT"}
           </button>
         )}
-        <HeaderMenu isReadOnly={isReadOnly} onOpenHoldingsList={onOpenHoldingsList} onOpenSectorsList={onOpenSectorsList} onOpenTargetPrice={onOpenTargetPrice} onOpenTransactionHistory={onOpenTransactionHistory} agents={agents} onOpenAgents={onOpenAgents} />
+        <HeaderMenu isReadOnly={isReadOnly} onOpenHoldingsList={onOpenHoldingsList} onOpenSectorsList={onOpenSectorsList} onOpenTargetPrice={onOpenTargetPrice} onOpenTransactionHistory={onOpenTransactionHistory} onOpenWidget={onOpenWidget} agents={agents} onOpenAgents={onOpenAgents} />
       </div>
     </header>
   );
@@ -409,14 +409,15 @@ function Header({ metrics, marketData, marketDataReady, costsPending = false, so
 // ☰ overflow menu to the right of EDIT. Click to toggle a dropdown;
 // click-away / Escape closes it. Items: "Holding list", "Sectors list",
 // "Target price" (analyst targets per holding) + "Transaction history",
-// then "Agents" (the crypto strategies page).
+// then "Agents" (the crypto strategies page) and "iPhone widget" (its setup).
 // Available in both view + edit mode, read-only included (every page
 // behind the menu is view-only) — except Transaction history, which a
 // read-only viewer does not get: every buy and sell with its date and
 // price is the owner's, and the viewer password is shared publicly (2026-09-23);
+// except the iPhone widget's setup, whose key reads the owner's numbers (2026-12-24);
 // and except Agents, the private module (Davies, 2026-11-05: "确保下访客密码进入的用户
 // 菜单栏里没有agents这个选项"): its item, its code and its data are the admin's alone.
-function HeaderMenu({ isReadOnly = false, agents = false, onOpenHoldingsList, onOpenSectorsList, onOpenTargetPrice, onOpenTransactionHistory, onOpenAgents }) {
+function HeaderMenu({ isReadOnly = false, agents = false, onOpenHoldingsList, onOpenSectorsList, onOpenTargetPrice, onOpenTransactionHistory, onOpenWidget, onOpenAgents }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef(/** @type {HTMLDivElement | null} */ (null));
   React.useEffect(() => {
@@ -469,6 +470,13 @@ function HeaderMenu({ isReadOnly = false, agents = false, onOpenHoldingsList, on
               role="menuitem"
               onClick={() => { setOpen(false); onOpenAgents && onOpenAgents(); }}
             >Agents (beta)</button>
+          )}
+          {!isReadOnly && (
+            <button
+              className="header-menu-item"
+              role="menuitem"
+              onClick={() => { setOpen(false); onOpenWidget && onOpenWidget(); }}
+            >iPhone widget</button>
           )}
         </div>
       )}

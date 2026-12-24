@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:browser": "node e2e/app-sweep.mjs ../dist",
-    "verify:perf": "node e2e/perf-matrix.mjs ../dist"
+    "verify:perf": "node e2e/perf-matrix.mjs ../dist",
+    "widget:render": "node e2e/widget-render.mjs"
   },
   "dependencies": {
     "html2canvas-pro": "^2.0.4",

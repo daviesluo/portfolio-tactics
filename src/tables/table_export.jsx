@@ -8,6 +8,7 @@
 // `filenameBase` → `<base>-YYYY-MM-DD.xlsx`.
 import React from 'react';
 import { IconCopy, IconDownload, IconCheck, IconX } from '../app/icons.jsx';
+import { copyText } from '../app/copy_text.js';
 import { matrixToTsv, matrixToXlsx } from './holdings_export.js';
 
 /**
@@ -24,20 +25,7 @@ export function TableExportButtons({ getMatrix, filenameBase, disabled }) {
 
   const onCopy = async () => {
     if (disabled) return;
-    const tsv = matrixToTsv(getMatrix());
-    let ok = false;
-    if (navigator.clipboard?.writeText) {
-      try { await navigator.clipboard.writeText(tsv); ok = true; } catch { /* fall through to legacy path */ }
-    }
-    if (!ok) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = tsv; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch { ok = false; }
-    }
+    const ok = await copyText(matrixToTsv(getMatrix()));
     setCopyState(ok ? 'done' : 'err');
     if (resetTimer.current) clearTimeout(resetTimer.current);
     resetTimer.current = setTimeout(() => setCopyState('idle'), ok ? 1500 : 2000);

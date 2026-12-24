@@ -1382,6 +1382,19 @@ body {
   font-size: 11px; line-height: 1.5;
 }
 
+/* The iPhone widget's setup (tables/widget_setup.jsx): four numbered steps, one under the other. */
+.wg-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+.wg-steps > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; }
+.wg-num { font-family: var(--font-mono); font-size: 12px; line-height: 22px; color: var(--chalk-dim); }
+.wg-steps h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 22px; }
+.wg-steps p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--chalk-dim); }
+.wg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.wg-actions a { text-decoration: none; }
+.wg-key { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.wg-steps p.wg-error { color: var(--loss); }
+
+
 /* Transaction History: the headline Realized G/L banner + the BUY / SELL
    row badges. The table itself reuses the Holding list's .hl-* styles. */
 .txn-realized {

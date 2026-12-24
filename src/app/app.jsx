@@ -14,13 +14,14 @@ import { needsViewQuote, withViewQuote } from './view_quote.js';
 import { createQuoteGuard, holdMessage } from '../prices/quote_band.js';
 import { chartYear, loadRangeCache } from '../prices/cache.js';
 import { fetchTodayRegularClose, fetchHistoricalBatch, nextTodayCloses, TODAY_CLOSES_TTL_MS } from '../prices/historical.js';
-import { usMarketPhase, usMarketHoursUtc, usSessionUtcMins, usOvernightRunning, isWeekendDeadZone } from '../prices/market_hours.js';
+import { usMarketPhase, usMarketHoursUtc, isWeekendDeadZone } from '../prices/market_hours.js';
 import { Storage } from './storage.js';
 import { POSITION_COORDS } from '../portfolio/positions.js';
 import { INITIAL_PORTFOLIO } from '../portfolio/data.js';
 import { consumeUrlPassword, decodeAppToken, getAppToken, authenticate, authOfRole, onSignOut, signOut } from './auth.js';
 import { loadPortfolioRemote, savePortfolioRemote, portfolioUserFingerprint, knownPortfolioVersion, PORTFOLIO_BROADCAST_CHANNEL, TAB_ID } from '../portfolio/portfolio_remote.js';
 import { createPortfolioSaver, draftAfterSave, heldDraft, pendingDraftAction } from '../portfolio/portfolio_saver.js';
+import { applyBrokerExtPrices, quotedHolding } from '../portfolio/live_quotes.js';
 import { shownPricesOf, withShownPrices, withoutPriced } from '../portfolio/shown_prices.js';
 import { prefetchAllChartData } from '../prices/prefetch.js';
 import { hydrateAllChartStores } from '../prices/chart_store.js';
@@ -49,6 +50,7 @@ const HoldingsListModal = lazyPage(() => import('../tables/holdings_list.jsx'), 
 const SectorsListModal = lazyPage(() => import('../tables/sectors_list.jsx'), (m) => ({ default: m.SectorsListModal }));
 const TargetPriceModal = lazyPage(() => import('../tables/target_price.jsx'), (m) => ({ default: m.TargetPriceModal }));
 const TransactionHistoryModal = lazyPage(() => import('../tables/transaction_history.jsx'), (m) => ({ default: m.TransactionHistoryModal }));
+const WidgetSetupModal = lazyPage(() => import('../tables/widget_setup.jsx'), (m) => ({ default: m.WidgetSetupModal }));
 const AgentsModal = lazyPage(() => import('../agents/agents.jsx'), (m) => ({ default: m.AgentsModal }));
 // A position's drill-in, and the editors (a holding's lots, adding one, cash on hand): always a click away (batch 5's
 // size budget).
@@ -134,7 +136,7 @@ function prefetchModalChunks(agents, isReadOnly) {
   // instead of suspending into its frame (see lazyPage). Best-effort: a chunk that fails here is retried, healed and
   // reported by `lazyPage` at the click, so a failure in the warm-up is not a second report.
   const pages = [TickerChartModal, HoldingsListModal, SectorsListModal, TargetPriceModal, PositionDrillModal];
-  if (!isReadOnly) pages.push(TransactionHistoryModal, EditTickerModal, AddTickerModal, CashModal);
+  if (!isReadOnly) pages.push(TransactionHistoryModal, WidgetSetupModal, EditTickerModal, AddTickerModal, CashModal);
   if (agents) pages.push(AgentsModal);
   for (const page of pages) page.preload();
   // The Agents page's data too, so it opens on a drawn page rather than a spinner.
@@ -144,9 +146,8 @@ function prefetchModalChunks(agents, isReadOnly) {
 }
 import { ServiceWorkerBanner } from './sw-banner.jsx';
 import { reportError } from './ops_error.js';
-import { extPriceIsRealAh } from '../charts/indicators.js';
 import { isStrategyHolding, isUsEquity } from '../prices/ticker_class.js';
-import { fetchTrading212Holdings, fetchTrading212Orders, fetchTrading212Dividends, syncTrading212History, applyTrading212Answer, applyTrading212NightPrice, staleExtTickers, stripClosedFromPositions, heldAwaitingFills } from '../portfolio/trading212.js';
+import { fetchTrading212Holdings, fetchTrading212Orders, fetchTrading212Dividends, syncTrading212History, applyTrading212Answer, stripClosedFromPositions, heldAwaitingFills } from '../portfolio/trading212.js';
 import { applyFillLedgers, dividendEventsByTicker, fillCurrencyConflicts, withClosedFromFills, withDividendCosts } from '../portfolio/t212_fills.js';
 import { boardStrategiesOf, fetchBoardStrategies, preloadTickers, withBoardStrategies, withoutBoardStrategies } from '../portfolio/board_strategies.js';
 import { fetchOvernightSeries } from '../prices/overnight_intraday.js';
@@ -554,6 +555,7 @@ function Board({ isReadOnly, agents = false }) {
   const [showSectorsList, setShowSectorsList] = useState(false);
   const [showTargetPrice, setShowTargetPrice] = useState(false);
   const [showTransactionHistory, setShowTransactionHistory] = useState(false);
+  const [showWidgetSetup, setShowWidgetSetup] = useState(false);
   const [showAgents, setShowAgents] = useState(false);
   const [addingToPos, setAddingToPos] = useState(/** @type {string | null} */ (null));
   const [editingCash, setEditingCash] = useState(false);
@@ -663,7 +665,7 @@ function Board({ isReadOnly, agents = false }) {
     const anyModalOpen = () =>
       drillPos != null || editingTicker != null || viewingTicker != null
       || addingToPos != null || editingCash || showHoldingsList
-      || showSectorsList || showTargetPrice || showTransactionHistory || showAgents;
+      || showSectorsList || showTargetPrice || showTransactionHistory || showWidgetSetup || showAgents;
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (anyModalOpen()) return;
@@ -686,7 +688,7 @@ function Board({ isReadOnly, agents = false }) {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [isReadOnly, drillPos, editingTicker, viewingTicker, addingToPos, editingCash, showHoldingsList, showSectorsList, showTargetPrice, showTransactionHistory, showAgents]);
+  }, [isReadOnly, drillPos, editingTicker, viewingTicker, addingToPos, editingCash, showHoldingsList, showSectorsList, showTargetPrice, showTransactionHistory, showWidgetSetup, showAgents]);
 
   // True once the REAL loadPortfolioRemote() reply has landed (demo or
   // not) — as opposed to `portfolio` merely being non-null because the
@@ -1130,42 +1132,8 @@ function Board({ isReadOnly, agents = false }) {
       const next = { ...prev, holdings: { ...prev.holdings } };
       for (const [t, u] of Object.entries(updates)) {
         if (!next.holdings[t]) continue;
-        // Respect the Edge response's `extPrice` verbatim — including
-        // an explicit null. The previous `?? prev` fallback was
-        // intended for the case where a refresh tick briefly omitted
-        // the field, but Edge always populates it (number | null per
-        // the PriceResult type), so the fallback only ever served to
-        // keep a STALE extPrice alive when Edge correctly told us to
-        // clear it (e.g. an LSE ticker after the prices fix below).
-        const extPriceVal = u.extPrice ?? null;
-        // Real-AH verdict from the intraday series fetched above —
-        // the same check the chart modal runs, so the position card
-        // and the modal agree. Computed whenever the series is
-        // available, regardless of toggle state, so toggling ext on
-        // doesn't have to wait for the next auto-refresh to revalidate
-        // — computeMetrics ignores the verdict when ext is off. null
-        // when no series (regular hours or fetch failed), so the
-        // metrics layer falls back to the lightweight ±5% quote
-        // heuristic.
-        const extSer = extSeries[t];
-        const extMins = Array.isArray(extSer) && extSer.length > 0 ? usSessionUtcMins(extSer[extSer.length - 1]?.date, extMh) : null;
-        const extPriceTrusted = extMins
-          ? extPriceIsRealAh(extSer, extPriceVal, extMins.openMins, extMins.closeMins)
-          : null;
-        next.holdings[t] = {
-          ...next.holdings[t],
-          lastPrice: u.lastPrice,
-          extPrice: extPriceVal,
-          prevClose: u.prevClose ?? next.holdings[t].prevClose,
-          dayPct: u.dayPct ?? next.holdings[t].dayPct,
-          // Mirror the extPriceVal logic above: Edge response is the
-          // source of truth, no stale fallback.
-          extDayPct: (u.extPrice != null && u.lastPrice > 0) ? ((u.extPrice - u.lastPrice) / u.lastPrice) * 100 : null,
-          extPriceTrusted,
-          // Carry currency from the price fetch if present; otherwise keep what's
-          // already stored (from detectCurrency at add time).
-          currency: u.currency ?? next.holdings[t].currency,
-        };
+        // The quote on the holding, its extended-hours price checked against the bars fetched above (`quotedHolding`).
+        next.holdings[t] = quotedHolding(next.holdings[t], u, extSeries[t], extMh);
       }
       // Trading 212 overlays — both run AFTER the live-prices merge so
       // they see the Yahoo lastPrice/prevClose just set.
@@ -1224,16 +1192,9 @@ function Board({ isReadOnly, agents = false }) {
       // overnight-record cron, which also skips recording on weekends. The
       // overnight overlay (and the chart's night dot) resume at the Sun
       // 20:00 ET reopen.
-      // The session itself, not the phase's overnight bucket (`usOvernightRunning`): a holiday, the evening before one and an
-      // early close's evening are in that bucket too, with nothing trading and Trading 212's price a frozen close.
-      const nightActive = refreshPhase === 'overnight' && usOvernightRunning(new Date());
-      applyTrading212NightPrice(next.holdings, t212Holdings?.prices, nightActive);
-      // Pre-market and after hours: a holding whose Yahoo bars stop before the session now running has an earlier session's
-      // print as its extended-hours price, so it takes Trading 212's instead (Davies, 2026-11-27, the day after Thanksgiving,
-      // when Yahoo served no pre-market bar at all: "主页数据有问题 怎么只显示到8点多了，而且还偏低"; `staleExtTickers`).
-      if (!nightActive) {
-        applyTrading212NightPrice(next.holdings, t212Holdings?.prices, staleExtTickers(extSeries, refreshPhase, new Date()));
-      }
+      // Pre-market and after hours, the holdings whose Yahoo bars stop before the session now running take it too
+      // (`applyBrokerExtPrices`, which asks the session itself whether the night is running).
+      applyBrokerExtPrices(next.holdings, t212Holdings?.prices, extSeries, refreshPhase, new Date());
       // Up/down flash — computed AFTER all overlays (Yahoo merge + both
       // T212 overlays) so a T212-priced allow-list ETF flashes on its real
       // broker-price move, not the spurious Yahoo-vs-T212 gap that comparing
@@ -1789,6 +1750,7 @@ function Board({ isReadOnly, agents = false }) {
         onOpenSectorsList={() => setShowSectorsList(true)}
         onOpenTargetPrice={() => setShowTargetPrice(true)}
         onOpenTransactionHistory={() => { if (!isReadOnly) setShowTransactionHistory(true); }}
+        onOpenWidget={() => { if (!isReadOnly) setShowWidgetSetup(true); }}
         agents={agents}
         onOpenAgents={() => { if (agents) setShowAgents(true); }}
       />
@@ -2007,6 +1969,14 @@ function Board({ isReadOnly, agents = false }) {
               onTickerClick={(t) => setViewingTicker(t)}
               onClose={() => setShowTransactionHistory(false)}
             />
+          </React.Suspense>
+        </ModalBoundary>
+      )}
+
+      {showWidgetSetup && !isReadOnly && (
+        <ModalBoundary name="widget-setup" title="iPhone widget" onClose={() => setShowWidgetSetup(false)}>
+          <React.Suspense fallback={<ModalFrame title="iPhone widget" onClose={() => setShowWidgetSetup(false)} />}>
+            <WidgetSetupModal onClose={() => setShowWidgetSetup(false)} />
           </React.Suspense>
         </ModalBoundary>
       )}

@@ -209,7 +209,7 @@ describe('Header ☰ menu', () => {
     renderHeader({ onOpenSectorsList });
     await user.click(screen.getByRole('button', { name: /Menu/i }));
     const items = screen.getAllByRole('menuitem').map(b => b.textContent);
-    expect(items).toEqual(['Holding list', 'Sectors list', 'Target price', 'Transaction history', 'Agents (beta)']);
+    expect(items).toEqual(['Holding list', 'Sectors list', 'Target price', 'Transaction history', 'Agents (beta)', 'iPhone widget']);
     await user.click(screen.getByRole('menuitem', { name: 'Sectors list' }));
     expect(onOpenSectorsList).toHaveBeenCalledTimes(1);
   });

@@ -11,3 +11,9 @@ declare const __APP_VERSION__: string;
  * so declare the pattern as an ambient module.
  */
 declare module '*.css';
+
+// A file's own text (vite's `?raw`): the iPhone widget's script, which the setup page copies.
+declare module '*?raw' {
+  const text: string;
+  export default text;
+}

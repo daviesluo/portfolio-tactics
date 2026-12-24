@@ -27,7 +27,7 @@ describe('chunk names', () => {
     const closed = [...app.matchAll(/\{(\w+) && !isReadOnly[^\n]*\n([\s\S]*?)\n {6}\)\}/g)];
     const pages = new Set();
     for (const [, , body] of closed) for (const [name, file] of Object.entries(lazy)) if (new RegExp(`<${name}\\b`).test(body)) pages.add(file);
-    expect([...pages].sort()).toEqual(['board/edit_modals.jsx', 'tables/transaction_history.jsx']);
+    expect([...pages].sort()).toEqual(['board/edit_modals.jsx', 'tables/transaction_history.jsx', 'tables/widget_setup.jsx']);
     for (const p of pages) expect([p, ADMIN_PAGE_RE.test(`/repo/src/${p}`)]).toEqual([p, true]);
   });
 });

@@ -7,10 +7,10 @@
 export const AGENTS_DIR_RE = /[\\/]src[\\/]agents[\\/]/;
 /**
  * The pages a read-only viewer cannot open (app.jsx: each is shown only `!isReadOnly`), by their modules: the
- * transaction history and the board's editors (edit a holding, add one, the cash). A new page closed to the viewer
- * joins this list; chunk_names.test.js reads app.jsx and fails until it does.
+ * transaction history, the iPhone widget's setup and the board's editors (edit a holding, add one, the cash). A new page
+ * closed to the viewer joins this list; chunk_names.test.js reads app.jsx and fails until it does.
  */
-export const ADMIN_PAGE_RE = /[\\/]src[\\/](tables[\\/]transaction_history\.jsx|board[\\/]edit_modals\.jsx)$/;
+export const ADMIN_PAGE_RE = /[\\/]src[\\/](tables[\\/](?:transaction_history|widget_setup)\.jsx|board[\\/]edit_modals\.jsx)$/;
 
 /**
  * A chunk's file name: agents-* for one with a module of the Agents page, admin-* for one with a page closed to the
