@@ -6,8 +6,8 @@
 // Screen and choose this script in it.
 //
 // This text holds no secret: the key is typed or pasted in once and kept in the iPhone's Keychain. It opens these few numbers
-// and nothing else. iOS decides how often a widget may refresh (about every 5 to 15 minutes); the age at the top counts by
-// itself in between, from the moment the prices were read.
+// and nothing else. A tap on the widget refreshes it at once. By itself it asks to be refreshed every five minutes, and iOS
+// decides when it is; the age at the top counts by itself in between, from the moment the prices were read.
 
 const SITE = 'https://daviesluo.com';
 const NUMBERS = 'https://flmvxigozjuizpckllvk.supabase.co/functions/v1/widget';
@@ -348,6 +348,7 @@ function paint(w, family, n) {
   right.addSpacer(Math.round(10 * f.k));
   dayChange(right, 'AGENTS', n.agents, fit, true);
   body.addSpacer();
+  w.addSpacer();
 }
 
 function build(family, state) {
@@ -358,8 +359,13 @@ function build(family, state) {
   w.backgroundGradient = g;
   w.refreshAfterDate = new Date(Date.now() + REFRESH_MS);
   if (state.numbers) {
-    w.url = SITE;
-    paint(w, family, state.numbers);
+    // One stack over the whole widget, so a tap anywhere runs the script again in place (Davies, 2026-12-24: it opened the
+    // site). Scriptable has had `setAction` since 1.8; before that a tap can only open an address.
+    w.setPadding(0, 0, 0, 0);
+    const all = column(w);
+    if (typeof all.setAction === 'function') all.setAction('Refresh', { id: 'refresh' });
+    else w.url = SITE;
+    paint(all, family, state.numbers);
     return w;
   }
   const pad = Math.round(15 * frame(family).k);

@@ -233,6 +233,7 @@ Deno.test("handle: the bearer, then the call's beat, then the recording; a wrong
     cronSecret: "s3cret",
     beat: (key: string) => { order.push(`beat ${key}`); return Promise.resolve(true); },
     run: (_now: Date) => { order.push("run"); return Promise.resolve(new Response("{}", { status: 200 })); },
+    widget: (_now: Date) => { order.push("widget"); return Promise.resolve(new Response("{}", { status: 200 })); },
   };
   const url = "https://flmvxigozjuizpckllvk.supabase.co/functions/v1/snapshot-record";
   assertEquals((await handle(new Request(url, { method: "POST", headers: { Authorization: "Bearer s3cret" } }), deps)).status, 200);
@@ -244,6 +245,11 @@ Deno.test("handle: the bearer, then the call's beat, then the recording; a wrong
   // A beat that cannot be written stops nothing.
   const r = await handle(new Request(url, { method: "POST", headers: { Authorization: "Bearer s3cret" } }), { ...deps, beat: () => Promise.reject(new Error("db down")) });
   assertEquals([r.status, order], [200, ["run"]]);
+  // The iPhone widget's read: the same bearer, the widget's row alone, no beat (the watchdog counts the cron's calls) and no sample.
+  order.length = 0;
+  assertEquals((await handle(new Request(`${url}?action=widget`, { method: "POST", headers: { Authorization: "Bearer s3cret" } }), deps)).status, 200);
+  assertEquals((await handle(new Request(`${url}?action=widget`, { method: "POST", headers: { Authorization: "Bearer nope" } }), deps)).status, 403);
+  assertEquals(order, ["widget"]);
 });
 
 // ---- a price in other units than the board's is not recorded (improvement plan item 6) ----

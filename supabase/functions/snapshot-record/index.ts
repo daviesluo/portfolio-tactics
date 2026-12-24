@@ -50,6 +50,10 @@
 // is written after the sample and beside it: a failure costs the widget
 // five minutes and this function nothing.
 //
+// `?action=widget` (the same bearer) does that part alone, now: the widget asks for it at a refresh, so a tap on the
+// iPhone shows this moment's prices (Davies, 2026-12-24). It writes no sample (a bucket's row stays the whole read the
+// cron call made of it) and no beat (the watchdog counts the cron's calls).
+//
 // Returns:
 //   200 { ok: true, bucketTime, tickers }
 //   200 { ok: true, skipped: "no-board" | "no-tickers" | "no-prices" }
@@ -474,19 +478,33 @@ async function putWidgetQuotes(tickers: string[], quotes: Record<string, Quote>,
   }
 }
 
-/** One tick: price every ticker on the board and write the bucket's row. */
-async function record(now: Date): Promise<Response> {
+/** Every ticker on the board priced once, or why there is nothing to price. */
+async function readPrices(now: Date) {
   const portfolio = await loadBoard();
-  if (!portfolio) return json(200, { ok: true, skipped: "no-board" });
-
+  if (!portfolio) return "no-board";
   const tickers = tickersToRecord(portfolio);
-  if (tickers.length === 0) return json(200, { ok: true, skipped: "no-tickers" });
-
+  if (tickers.length === 0) return "no-tickers";
   const [quotes, t212Prices] = await Promise.all([
     // The day's newest bars outside the regular session, when they say whether an after-hours print is real.
     fetchQuotes(tickers, !isUsRegularSession(now)),
     fetchAllT212Prices(),
   ]);
+  return { portfolio, tickers, quotes, t212Prices };
+}
+
+/** The widget's row alone, now (`?action=widget`). */
+async function recordForWidget(now: Date): Promise<Response> {
+  const read = await readPrices(now);
+  if (typeof read === "string") return json(200, { ok: true, skipped: read });
+  const unwritten = await putWidgetQuotes(read.tickers, read.quotes, read.t212Prices, now);
+  return unwritten ? json(500, { ok: false, error: unwritten }) : json(200, { ok: true });
+}
+
+/** One tick: price every ticker on the board and write the bucket's row. */
+async function record(now: Date): Promise<Response> {
+  const read = await readPrices(now);
+  if (typeof read === "string") return json(200, { ok: true, skipped: read });
+  const { portfolio, tickers, quotes, t212Prices } = read;
 
   const boardPrices = boardPricesOf(portfolio, tickers);
   const prices = buildPriceRow(tickers, quotes, t212Prices, now, boardPrices);
@@ -543,6 +561,7 @@ async function runOnce(now: Date): Promise<Response> {
  */
 export async function handle(req: Request, deps: {
   cronSecret: string; beat: (key: string) => Promise<unknown>; run: (now: Date) => Promise<Response>;
+  widget: (now: Date) => Promise<Response>;
 }): Promise<Response> {
   try {
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -553,6 +572,7 @@ export async function handle(req: Request, deps: {
     }
 
     const now = new Date();
+    if (new URL(req.url).searchParams.get("action") === "widget") return await deps.widget(now);
     await deps.beat(beatKeyOfRequest("snapshot-record", req.url)).catch(() => false);
     return await deps.run(now);
   } catch (e) {
@@ -562,4 +582,4 @@ export async function handle(req: Request, deps: {
   }
 }
 
-if (import.meta.main) Deno.serve((req) => handle(req, { cronSecret: CRON_SECRET, beat: (key) => writeBeat(key), run: runOnce }));
+if (import.meta.main) Deno.serve((req) => handle(req, { cronSecret: CRON_SECRET, beat: (key) => writeBeat(key), run: runOnce, widget: recordForWidget }));
