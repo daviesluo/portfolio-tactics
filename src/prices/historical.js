@@ -33,6 +33,16 @@ import { getAppToken } from '../app/auth.js';
 // reaching the data hosts.
 const CN_FUND_RE = /^\d{6}$/;
 
+// Where a year-to-date answer starts: two weeks before 1 January of the UTC
+// year, so the prior year's last close, which YTD counts from, is in it.
+// The chart Edge Function's `ytdFromMs` and `yahooWindow`, for the proxies.
+const ytdFromMs = (/** @type {number} */ nowMs) => Date.UTC(new Date(nowMs).getUTCFullYear(), 0, 1) - 14 * 86_400_000;
+
+/** A range as Yahoo's query: its own `ytd` holds no bar of the year before, so that one is asked for by its dates. */
+export function yahooWindow(range, nowMs) {
+  return range === 'ytd' ? `period1=${ytdFromMs(nowMs) / 1000}&period2=${Math.ceil(nowMs / 1000)}` : `range=${range}`;
+}
+
 // Trim a fetched CN-fund history to the requested chart range. Both the
 // danjuanapp and xueqiu endpoints return ~500 daily bars regardless of
 // range; without this trim, picking 1M / 3M / YTD all renders multi-year
@@ -44,7 +54,7 @@ export function trimCnFundToRange(points, range) {
   const now = Date.now();
   let cutoffMs = 0;
   if (range === "ytd") {
-    cutoffMs = new Date(new Date().getFullYear(), 0, 1).getTime() - 7 * 86_400_000;
+    cutoffMs = ytdFromMs(now);
   } else if (range === "1y" || range === "1Y") {
     cutoffMs = now - 380 * 86_400_000;
   } else if (range === "6mo") {
@@ -190,7 +200,7 @@ export async function fetchHistorical(symbol, range = "ytd", interval = "1d", in
   if (isStrategyHolding(symbol)) return null;
   const nonce = Date.now();
   const ipp = includePrePost ? "&includePrePost=true" : "";
-  const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}${ipp}&_=${nonce}`;
+  const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&${yahooWindow(range, nonce)}${ipp}&_=${nonce}`;
 
   // Race ALL proxies in parallel — the previous serial fall-through
   // could take 50 s in the worst case (5 proxies × 10 s timeout each)

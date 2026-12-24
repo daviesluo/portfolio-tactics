@@ -22,7 +22,7 @@ import { fetchFundamentals } from '../prices/yahoo_fetch.js';
 import { quoteDayMove, fxPendingOf } from '../portfolio/metrics.js';
 import { PerfPanel } from '../charts/perf_chart.jsx';
 import { MOVER_WINDOWS, rangeKeyForWindow, rankMovers, barWidthPct, holdingMoveOver, moversPending } from './movers.js';
-import { loadRangeCache, rangeSettled, CHARTS_UPDATED_EVENT } from '../prices/cache.js';
+import { chartYear, loadRangeCache, rangeSettled, CHARTS_UPDATED_EVENT } from '../prices/cache.js';
 import { chartStoresReady, hydrateAllChartStores } from '../prices/chart_store.js';
 import { buildTickerSeries, anchorDateFor } from '../charts/ytd.js';
 import { OpsErrorBadge, useIsDesktop } from '../app/ops_error_badge.jsx';
@@ -563,7 +563,7 @@ function TopMovers({ metrics, hideValues = false, fxPending = false }) {
   const windowData = React.useMemo(() => {
     const rangeKey = rangeKeyForWindow(window_);
     if (!rangeKey) return { moveOf: null, known: null, settled: true, storesReady: true };
-    const entries = loadRangeCache(new Date().getFullYear(), `${rangeKey}:std`);
+    const entries = loadRangeCache(chartYear(), `${rangeKey}:std`);
     /** @type {Record<string, any[]>} */
     const hist = {};
     for (const [ticker, entry] of Object.entries(entries)) {

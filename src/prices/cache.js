@@ -108,7 +108,19 @@ export const hasAnyNumericField = (field) =>
 import { YtdStore } from './chart_store.js';
 
 /**
- * Every cached entry for one (year, range), keyed by ticker.
+ * The year the rows are kept under: the UTC one, as the bars' dates are and
+ * as YTD turns (`anchorDateFor`). Read from the local clock, a visitor east
+ * or west of London had one year in the key and another in the window.
+ * @param {Date} [now]
+ */
+export const chartYear = (now = new Date()) => now.getUTCFullYear();
+
+/**
+ * Every cached entry for one (year, range), keyed by ticker. A trailing
+ * window's rows are as good on 1 January as the evening before, so a ticker
+ * with none for the new year yet answers with last year's, aged as they
+ * are: without them a page left open over midnight ranked Top Movers on no
+ * history. YTD's rows are the old year's window and are asked for afresh.
  * @param {number} year
  * @param {string} rangeKey  the cache-variant key, e.g. `1M:std`
  * @returns {Record<string, any>}
@@ -116,14 +128,17 @@ import { YtdStore } from './chart_store.js';
 export function loadRangeCache(year, rangeKey) {
   /** @type {Record<string, any>} */
   const out = {};
+  /** @type {Record<string, any>} */
+  const lastYear = {};
   for (const k of YtdStore.keys()) {
     const m = /^y(\d+)\|([^|]+)\|(.+)$/.exec(k);
-    if (!m) continue;
-    if (parseInt(m[1], 10) !== year || m[2] !== rangeKey) continue;
+    if (!m || m[2] !== rangeKey) continue;
+    const y = parseInt(m[1], 10);
+    if (y !== year && (y !== year - 1 || rangeKey.startsWith('YTD:'))) continue;
     const v = YtdStore.get(k);
-    if (v) out[m[3]] = v;
+    if (v) (y === year ? out : lastYear)[m[3]] = v;
   }
-  return out;
+  return { ...lastYear, ...out };
 }
 
 /**

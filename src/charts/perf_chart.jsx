@@ -12,7 +12,7 @@ import React from 'react';
 import { fxToUSD, fxPendingFor } from '../portfolio/fx.js';
 import { fetchHistorical, fetchHistoricalBatch } from '../prices/historical.js';
 import { usMarketHoursUtc, usSessionUtcMins, fourHourSlots } from '../prices/market_hours.js';
-import { loadRangeCache, saveRangeCache } from '../prices/cache.js';
+import { chartYear, loadRangeCache, saveRangeCache } from '../prices/cache.js';
 import { chartStoresReady, hydrateAllChartStores } from '../prices/chart_store.js';
 import { Storage } from '../app/storage.js';
 import {
@@ -496,7 +496,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   // `barsOnHand`). Read once, for both slots.
   const [onHand] = React.useState(() => {
     if (!portfolio) return null;
-    const bars = barsOnHand(loadPerfCache(new Date().getFullYear(), `${rangeKey}:${variantKey}`),
+    const bars = barsOnHand(loadPerfCache(chartYear(), `${rangeKey}:${variantKey}`),
       rangeKey, spSymbol, [spSymbol, ...tickers]);
     return perfBarsIncomplete(bars, spSymbol, tickers, { sp: true, tickers: true }) ? null : bars;
   });
@@ -507,7 +507,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   React.useEffect(() => {
     if (!portfolio) return;
     let cancelled = false;
-    const year = new Date().getFullYear();
+    const year = chartYear();
     const symbols = [spSymbol, ...tickers];
     const params = perfFetchParams(rangeKey, extendedHours, phase);
     const ttl = PERF_CACHE_TTL_MS[rangeKey] || PERF_CACHE_TTL_MS.YTD;
@@ -695,7 +695,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
       return;
     }
     pendingRefreshRef.current = { due: false, force: false };
-    const year = new Date().getFullYear();
+    const year = chartYear();
     const symbols = [spSymbol, ...tickers];
     const params = perfFetchParams(rangeKey, extendedHours, phase);
     const cacheKey = `${rangeKey}:${variantKey}`;
@@ -723,7 +723,13 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
         savePerfCache(year, cacheKey, next);
         if (liveKeyRef.current !== key) return;
         const bars = barsOnHand(next, rangeKey, spSymbol, symbols);
-        if (!perfBarsIncomplete(bars, spSymbol, tickers, { sp: false, tickers: false })) setHist(bars);
+        if (!perfBarsIncomplete(bars, spSymbol, tickers, { sp: false, tickers: false })) {
+          // Over what is drawn, never in its place: on 1 January the store has no YTD row of the new year to fall back on,
+          // and an answer that came back empty blanked a page left open over midnight.
+          setHist((h) => ({ ...h, ...bars }));
+          // A first load that found nothing said so for good, whatever a later refresh brought.
+          if (Object.keys(bars).length > 0) setError(false);
+        }
       })
       .finally(() => {
         refreshingRef.current = false;
@@ -742,7 +748,7 @@ function PerfChart({ portfolio, marketData, extendedHours, phase, rangeKey: rang
   // cache.
   React.useEffect(() => {
     if (!portfolio || loading || error || !hist) return;
-    const year = new Date().getFullYear();
+    const year = chartYear();
     const others = RANGE_KEYS.filter(k => k !== rangeKey);
     let cancelled = false;
     (async () => {

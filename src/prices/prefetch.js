@@ -30,7 +30,7 @@ import { fetchParamsFor, maFetchParamsFor, applyVariantFilter, perfRowFilter, fi
 import { refreshPriceSnapshots, rangeStartMs } from './price_snapshots.js';
 import {
   RANGE_TTL_MS, MA_TTL_MS, PE_TTL_MS, tickerChartCacheKey, isFresh,
-  hasAnyNumericField, announceChartsUpdated, markRangeSettled,
+  hasAnyNumericField, announceChartsUpdated, markRangeSettled, chartYear,
 } from './cache.js';
 import { isDailyOnly, isCrypto, isStrategyHolding } from './ticker_class.js';
 import { priceDividedByTtmEps } from '../charts/indicators.js';
@@ -83,7 +83,7 @@ export async function prefetchAllChartData({ tickers, spSymbol, extendedHours, p
   const portfolioTickers = tickers || [];
   const mcList = mcTickers || [];
   if (portfolioTickers.length === 0 && mcList.length === 0) return;
-  const year = new Date().getFullYear();
+  const year = chartYear();
   const useExt = !!(extendedHours && phase && phase !== 'regular');
   // Fetched/cached symbols cover three roles, deduped:
   //   - spSymbol  → benchmark for PerfChart (only the perf cache cares)

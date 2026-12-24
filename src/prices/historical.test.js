@@ -5,7 +5,7 @@
 // multi-year data. (fetchHistoricalBatch's Edge/proxy strategy is
 // pinned separately in utils.test.js.)
 import { describe, it, expect, vi } from 'vitest';
-import { trimCnFundToRange, closeAnchorOf, nextTodayCloses, TODAY_CLOSES_TTL_MS, TODAY_CLOSES_RETRY_MS } from './historical.js';
+import { trimCnFundToRange, yahooWindow, closeAnchorOf, nextTodayCloses, TODAY_CLOSES_TTL_MS, TODAY_CLOSES_RETRY_MS } from './historical.js';
 
 const DAY = 86_400_000;
 const ymd = (msAgo) => new Date(Date.now() - msAgo).toISOString().slice(0, 10);
@@ -44,14 +44,16 @@ describe('trimCnFundToRange', () => {
     expect(trimCnFundToRange(points, '1Y')).toEqual([MID, NEW]);
   });
 
-  it('ytd keeps current-year bars (Jan-1 minus a 7-day grace)', () => {
-    const jan2 = `${new Date().getFullYear()}-01-02`;
-    const lastYearMid = `${new Date().getFullYear() - 1}-06-15`;
-    const out = trimCnFundToRange(
-      [{ date: lastYearMid, close: 1 }, { date: jan2, close: 2 }],
-      'ytd',
-    );
-    expect(out).toEqual([{ date: jan2, close: 2 }]);
+  it('ytd keeps the current UTC year\'s bars and the prior year\'s last ones', () => {
+    const year = new Date().getUTCFullYear();
+    const kept = [{ date: `${year - 1}-12-30`, close: 2 }, { date: `${year}-01-02`, close: 3 }];
+    expect(trimCnFundToRange([{ date: `${year - 1}-06-15`, close: 1 }, ...kept], 'ytd')).toEqual(kept);
+  });
+
+  it('asks Yahoo for ytd by its dates, so the 31 December close is in it, and for any other range by its name', () => {
+    const now = Date.parse('2027-01-01T00:30:00Z');
+    expect(yahooWindow('ytd', now)).toBe(`period1=${Date.parse('2026-12-18T00:00:00Z') / 1000}&period2=${now / 1000}`);
+    expect(yahooWindow('1mo', now)).toBe('range=1mo');
   });
 
   it('returns the original (not an empty array) when the cutoff would drop everything', () => {

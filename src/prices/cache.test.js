@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isFresh, hasAnyNumericField, RANGE_TTL_MS, tickerChartCacheKey } from './cache.js';
+import { isFresh, hasAnyNumericField, RANGE_TTL_MS, tickerChartCacheKey, chartYear, loadRangeCache } from './cache.js';
+import { YtdStore } from './chart_store.js';
 
 describe('tickerChartCacheKey — algorithm-version suffixes', () => {
   // The PE / PS keys carry an algorithm-version suffix so a breaking
@@ -62,3 +63,22 @@ describe('isFresh', () => {
   });
 });
 
+
+describe('the rows across New Year', () => {
+  it('are kept under the UTC year, whatever the visitor\'s clock says', () => {
+    expect(chartYear(new Date('2026-12-31T23:59:00Z'))).toBe(2026);
+    expect(chartYear(new Date('2027-01-01T00:00:00Z'))).toBe(2027);
+  });
+
+  it('a trailing window answers with last year\'s rows until the new year has its own; YTD does not', () => {
+    const row = (close) => ({ ts: 1, data: [{ date: '2026-12-31T20:00', close }] });
+    YtdStore.set('y2026|1M:std|ACME', row(200));
+    YtdStore.set('y2026|1M:std|BETA', row(50));
+    YtdStore.set('y2027|1M:std|BETA', row(51));
+    YtdStore.set('y2025|1M:std|OLD', row(9));
+    YtdStore.set('y2026|YTD:std|ACME', row(200));
+    expect(loadRangeCache(2027, '1M:std')).toEqual({ ACME: row(200), BETA: row(51) });
+    expect(loadRangeCache(2026, '1M:std')).toEqual({ ACME: row(200), BETA: row(50), OLD: row(9) });
+    expect(loadRangeCache(2027, 'YTD:std')).toEqual({});
+  });
+});

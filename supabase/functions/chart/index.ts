@@ -40,6 +40,23 @@ const CN_FUND_RE = /^\d{6}$/;
 type Point = { date: string; close: number; volume?: number };
 
 // ---------------- Yahoo Finance ----------------
+/**
+ * Where a year-to-date answer starts, in ms: two weeks before 1 January of the UTC year. The performance panel's YTD counts
+ * from last year's 31 December close (Davies, 2026-12-24), and a thinly traded listing can go days without a bar.
+ */
+export function ytdFromMs(nowMs: number): number {
+  return Date.UTC(new Date(nowMs).getUTCFullYear(), 0, 1) - 14 * 86_400_000;
+}
+
+/**
+ * A range as Yahoo's query. Its own `ytd` starts at the year's first session: no bar of the year before, and on 1 January
+ * no bar at all. So `ytd` is asked for by its dates; every other range by its name.
+ */
+export function yahooWindow(range: string, nowMs: number): string {
+  if (range !== "ytd") return `range=${encodeURIComponent(range)}`;
+  return `period1=${ytdFromMs(nowMs) / 1000}&period2=${Math.ceil(nowMs / 1000)}`;
+}
+
 async function fetchYahooHistorical(
   symbol: string,
   range: string,
@@ -50,7 +67,7 @@ async function fetchYahooHistorical(
   const ipp = includePrePost ? "&includePrePost=true" : "";
   const url =
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
-    `?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}${ipp}&_=${nonce}`;
+    `?interval=${encodeURIComponent(interval)}&${yahooWindow(range, nonce)}${ipp}&_=${nonce}`;
 
   try {
     const res = await fetch(url, {
@@ -116,10 +133,7 @@ async function fetchYahooHistorical(
 // trading day after market close — there's no intraday history.
 export function rangeCutoffMs(range: string): number {
   const now = Date.now();
-  if (range === "ytd") {
-    const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
-    return yearStart - 7 * 86_400_000; // small buffer so prior-year-end close is included
-  }
+  if (range === "ytd") return ytdFromMs(now); // the prior year's last close included
   if (range === "1y" || range === "1Y")  return now - 380 * 86_400_000;
   if (range === "6mo")                    return now - 200 * 86_400_000;
   if (range === "3mo")                    return now - 100 * 86_400_000;

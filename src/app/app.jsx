@@ -12,7 +12,7 @@ import { computeMetrics, detectFormation, fxPendingOf } from '../portfolio/metri
 import { refreshPrices, fetchTickers } from '../prices/yahoo_fetch.js';
 import { needsViewQuote, withViewQuote } from './view_quote.js';
 import { createQuoteGuard, holdMessage } from '../prices/quote_band.js';
-import { loadRangeCache } from '../prices/cache.js';
+import { chartYear, loadRangeCache } from '../prices/cache.js';
 import { fetchTodayRegularClose, fetchHistoricalBatch, nextTodayCloses, TODAY_CLOSES_TTL_MS } from '../prices/historical.js';
 import { usMarketPhase, usMarketHoursUtc, usSessionUtcMins, usOvernightRunning, isWeekendDeadZone } from '../prices/market_hours.js';
 import { Storage } from './storage.js';
@@ -1098,7 +1098,7 @@ function Board({ isReadOnly, agents = false }) {
     // quotes it believes reach the board. Its width follows each name's own
     // five-minute bars where they are at hand: this tick's extended-hours
     // series, else the 24H window's bars the performance panel keeps.
-    const dayBars = loadRangeCache(new Date().getFullYear(), '1D:std');
+    const dayBars = loadRangeCache(chartYear(), '1D:std');
     const screened = quoteGuard.screen({
       quotes: fetched, sources, alt, now: Date.now(),
       barsOf: (t) => (Array.isArray(extSeries[t]) && extSeries[t].length > 1 ? extSeries[t] : dayBars[t]?.data),
