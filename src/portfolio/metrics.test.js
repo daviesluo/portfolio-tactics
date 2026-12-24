@@ -215,6 +215,7 @@ describe('computeMetrics — extended-hours toggle', () => {
     // postMarketPrice $[•] (= today's open). NSRGY is an OTC ADR
     // with no real AH session — once the US market has closed it
     // genuinely hasn't moved, so the card should read $[•] / [•]%.
+    // The numbers are made up: a fixture carries none of the real book.
     const m = computeMetrics(pf(
       { NSRGY: {
           shares: 40, lastPrice: 100, prevClose: 108,
