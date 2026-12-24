@@ -676,6 +676,10 @@ function positionTicker(p: object): string | null {
  *     touch shares/cost, only the displayed price during the overnight
  *     window. Non-positive / missing currentPrice → no entry.
  *
+ * A listing the broker quotes in pence (`instrument.currency` GBX) has
+ * its cost and price divided by 100: the board keeps pounds, as it does
+ * for the fills (`fillCurrency`, trading212.js) and Yahoo's own prices.
+ *
  * Reads the ticker via `positionTicker` so the nested-`instrument` and
  * flat shapes both work. Pure function so `index.test.ts` can pin the
  * mapping + filtering without needing the network.
@@ -725,11 +729,13 @@ export function shapeT212Portfolio(
     if (!t212Ticker) continue;
     const yahooTicker = t212TickerToYahoo(t212Ticker);
     if (!yahooTicker) continue;
+    const inst = (p as { instrument?: unknown }).instrument;
+    const unit = normCurrency(inst && typeof inst === "object" ? (inst as { currency?: unknown }).currency : null) === "GBX" ? 0.01 : 1;
 
     // Price map: every recognised holding with a positive currentPrice.
     const currentPrice = Number((p as { currentPrice?: unknown }).currentPrice);
     if (isFinite(currentPrice) && currentPrice > 0) {
-      prices[yahooTicker] = currentPrice;
+      prices[yahooTicker] = currentPrice * unit;
     }
 
     // Holdings (shares/cost) sync: EVERY position the broker reports, not
@@ -759,7 +765,7 @@ export function shapeT212Portfolio(
           (p as { averagePrice?: unknown }).averagePrice,
       );
       if (isFinite(quantity) && quantity > 0 && isFinite(cost) && cost > 0) {
-        holdings[yahooTicker] = { shares: quantity, cost };
+        holdings[yahooTicker] = { shares: quantity, cost: cost * unit };
       }
     }
   }

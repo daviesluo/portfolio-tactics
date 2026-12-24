@@ -128,6 +128,17 @@ Deno.test("t212TickerToYahoo — is the shared map's function, not a copy of it"
   assertStrictEquals(t212TickerToYahoo, sharedTickers.t212TickerToYahoo);
 });
 
+Deno.test("shapeT212Portfolio — a listing quoted in pence is kept in pounds, cost and price (T212-PENCE, 2026-12-24)", () => {
+  const { holdings, prices } = shapeT212Portfolio([
+    { instrument: { ticker: "ISFl_EQ", currency: "GBX" }, quantity: 10, averagePricePaid: 2000, currentPrice: 1950 },
+    { instrument: { ticker: "VUKEl_EQ", currency: "GBP" }, quantity: 2, averagePricePaid: 80, currentPrice: 90 },
+  ]);
+  assertEquals(holdings["ISF.L"], { shares: 10, cost: 20 });
+  assertEquals(prices["ISF.L"], 19.5);
+  assertEquals(holdings["VUKE.L"], { shares: 2, cost: 80 });
+  assertEquals(prices["VUKE.L"], 90);
+});
+
 Deno.test("shapeT212Portfolio — every code in the shared tables lands under the shared map's ticker, and the shared DCA ETFs are the seed", () => {
   const codes = Object.keys({ ...sharedTickers.T212_DCA_ETFS, ...sharedTickers.T212_ALIASES });
   const raw = codes.map((ticker, i) => ({ instrument: { ticker }, quantity: 1 + i, averagePricePaid: 10 + i, currentPrice: 20 + i }));
