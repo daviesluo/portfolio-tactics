@@ -55,6 +55,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { launchOptions } from './browser.mjs';
+import { holdEndless } from './browser.mjs';
 
 // ---- the clock ------------------------------------------------------
 //
@@ -613,6 +614,7 @@ async function runSessions(browser) {
     };
     const token = `${b64url(JSON.stringify({ role: 'admin', exp: clock.getTime() + 3600_000 }))}.sig`;
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+    await ctx.addInitScript(holdEndless);
     await ctx.addInitScript(([t]) => { sessionStorage.setItem('dp.token', t); }, [token]);
     const page = await ctx.newPage();
     const inflight = trackInflight(page);
@@ -782,6 +784,7 @@ async function runYearTurn(browser) {
       : (Y_INTRADAY[t] || []).map((close, i) => ({ date: `2026-12-31T${['14:30', '17:00', '20:55'][i]}`, close })));
     const token = `${b64url(JSON.stringify({ role: 'admin', exp: clock.getTime() + 3600_000 }))}.sig`;
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+    await ctx.addInitScript(holdEndless);
     await ctx.addInitScript(([t]) => { sessionStorage.setItem('dp.token', t); }, [token]);
     const page = await ctx.newPage();
     const inflight = trackInflight(page);
@@ -875,6 +878,7 @@ async function run() {
   book = bk;
   for (const snapshotMode of ['none', 'sparse', 'full']) {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+    await ctx.addInitScript(holdEndless);
     await ctx.addInitScript(([token]) => {
       sessionStorage.setItem('dp.token', token);
     }, [TOKEN]);

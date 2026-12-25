@@ -17,3 +17,19 @@ export function launchOptions(env = process.env) {
     args: ['--no-sandbox'],
   };
 }
+
+/**
+ * Run in every page before its own code (`addInitScript`): an animation that never ends is held at its first frame, and one
+ * that ends (a modal's rise, a figure's flash) runs as it does for a visitor. A page of either check has no GPU: with any
+ * modal open on a desktop the backdrop's blur covers the pitch, whose ball bobs for ever, so all of the screen was blurred
+ * again in software at every frame, one whole core for each browser while its page only stood there (2026-12-25; five of
+ * them side by side on the gates' four cores). Held and not removed: the element keeps its animation, its transform and its
+ * stacking, so nothing is laid out differently. No check reads what moves.
+ */
+export function holdEndless() {
+  document.addEventListener('animationstart', (e) => {
+    for (const a of /** @type {Element} */ (e.target).getAnimations({ subtree: true })) {
+      if (a.playState === 'running' && a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+    }
+  }, true);
+}
